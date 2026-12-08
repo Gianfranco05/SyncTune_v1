@@ -10,6 +10,7 @@ the single-video flow via `_match_candidates`.
 """
 
 import asyncio
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
@@ -28,6 +29,10 @@ MAX_PLAYLIST_ITEMS = 50
 # per 50) — far above any personal playlist, but bounded.
 _MAX_PLAYLIST_FETCH = 1000
 _PLAYLIST_MATCH_CONCURRENCY = 5
+
+# user_id -> (songs matched, songs in the batch) for the preview in flight.
+# In memory on purpose: single-process personal app, only used to draw a bar.
+playlist_progress: dict[int, tuple[int, int]] = {}
 
 
 async def _match_candidates(access_token: str, video: dict, limit: int) -> list[dict]:
@@ -126,7 +131,13 @@ async def confirm_sync(
     return sync
 
 
-async def analyze_youtube_playlist(spotify_token: str, youtube_token: str, url: str, offset: int = 0) -> dict:
+async def analyze_youtube_playlist(
+    spotify_token: str,
+    youtube_token: str,
+    url: str,
+    offset: int = 0,
+    on_progress: Callable[[int, int], None] | None = None,
+) -> dict:
     """Raises ValueError (bad URL) or youtube_service.PlaylistNotFoundError."""
     playlist_id = youtube_service.extract_playlist_id(url)
     title = await youtube_service.fetch_playlist_title(playlist_id, youtube_token)
@@ -143,9 +154,17 @@ async def analyze_youtube_playlist(spotify_token: str, youtube_token: str, url: 
 
     semaphore = asyncio.Semaphore(_PLAYLIST_MATCH_CONCURRENCY)
 
+    done = 0
+    if on_progress:
+        on_progress(done, len(videos))
+
     async def _match_one(video: dict) -> dict:
+        nonlocal done
         async with semaphore:
             candidates = await _match_candidates(spotify_token, video, limit=3)
+        done += 1
+        if on_progress:
+            on_progress(done, len(videos))
         return {"video": video, "candidates": candidates}
 
     items = list(await asyncio.gather(*(_match_one(v) for v in videos)))

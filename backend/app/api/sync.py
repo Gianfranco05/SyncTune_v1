@@ -8,6 +8,7 @@ from app.models import Sync, SyncStatus
 from app.schemas.sync import (
     PlaylistConfirmRequest,
     PlaylistPreviewItem,
+    PlaylistProgress,
     PlaylistPreviewRequest,
     PlaylistPreviewResponse,
     SyncConfirmRequest,
@@ -72,12 +73,18 @@ async def preview_playlist(
 ):
     try:
         result = await sync_service.analyze_youtube_playlist(
-            spotify_token, youtube_token, body.youtube_url, body.offset
+            spotify_token,
+            youtube_token,
+            body.youtube_url,
+            body.offset,
+            on_progress=lambda done, total: sync_service.playlist_progress.__setitem__(user_id, (done, total)),
         )
     except ValueError:
         raise HTTPException(status_code=400, detail="El enlace no parece ser una URL de playlist de YouTube válida.")
     except youtube_service.PlaylistNotFoundError:
         raise HTTPException(status_code=404, detail="No encontramos esa playlist en YouTube.")
+    finally:
+        sync_service.playlist_progress.pop(user_id, None)
 
     sync, item_ids = sync_service.create_pending_playlist_sync(db, user_id, result["title"], result["items"])
     return PlaylistPreviewResponse(
@@ -91,6 +98,12 @@ async def preview_playlist(
             for item_id, entry in zip(item_ids, result["items"])
         ],
     )
+
+
+@router.get("/playlist/progress", response_model=PlaylistProgress)
+def playlist_progress(user_id: int = Depends(get_current_user_id)):
+    done, total = sync_service.playlist_progress.get(user_id, (0, 0))
+    return PlaylistProgress(done=done, total=total)
 
 
 @router.post("/{sync_id}/playlist/confirm", response_model=SyncOut)

@@ -25,6 +25,7 @@ class TestUnauthenticatedAccessIsRejected:
             ("post", "/api/sync/preview", {"youtube_url": "https://youtube.com/watch?v=x"}),
             ("post", "/api/sync/1/confirm", {"track_id": "x", "track_uri": "x", "track_name": "x", "track_artists": "x", "playlist_id": "x", "playlist_name": "x"}),
             ("get", "/api/sync/history", None),
+            ("get", "/api/sync/playlist/progress", None),
             ("get", "/api/sync/1", None),
             (
                 "post",

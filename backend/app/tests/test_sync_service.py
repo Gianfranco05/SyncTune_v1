@@ -177,3 +177,11 @@ class TestAnalyzeYoutubePlaylistBatching:
 
         assert len(result["items"]) == 10
         assert result["next_offset"] is None
+
+    async def test_reports_progress_song_by_song(self, monkeypatch):
+        self._patch(monkeypatch, total=3)
+        seen = []
+
+        await sync_service.analyze_youtube_playlist("s", "y", "url", on_progress=lambda d, t: seen.append((d, t)))
+
+        assert seen == [(0, 3), (1, 3), (2, 3), (3, 3)]

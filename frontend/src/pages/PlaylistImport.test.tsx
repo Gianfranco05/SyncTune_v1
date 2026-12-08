@@ -8,6 +8,7 @@ import type { PlaylistPreviewResponse, Sync } from '../types'
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   getPlaylists: vi.fn(),
+  getPlaylistProgress: vi.fn().mockResolvedValue({ done: 0, total: 0 }),
   getYoutubeStatus: vi.fn(),
   getYoutubePlaylists: vi.fn(),
   previewPlaylist: vi.fn(),
@@ -171,5 +172,58 @@ describe('PlaylistImport', () => {
     await waitFor(() =>
       expect(previewPlaylist).toHaveBeenCalledWith('https://www.youtube.com/playlist?list=PL1', 0),
     )
+  })
+
+  it('analyzes every batch and confirms them all with one click', async () => {
+    const user = userEvent.setup()
+    vi.mocked(previewPlaylist).mockResolvedValueOnce(batch(0, 50, 60)).mockResolvedValueOnce(batch(50, null, 60))
+    renderPlaylist()
+    await loadPreview(user)
+
+    await user.click(screen.getByRole('button', { name: /analizar toda la playlist \(10 más\)/i }))
+    await waitFor(() => expect(previewPlaylist).toHaveBeenCalledTimes(2))
+    expect(confirmPlaylist).not.toHaveBeenCalled()
+
+    await pickDestination(user)
+    await user.click(screen.getByRole('button', { name: /confirmar cambios/i }))
+
+    await screen.findByText(/2 agregadas/i)
+    expect(vi.mocked(confirmPlaylist).mock.calls.map(([syncId]) => syncId)).toEqual([100, 150])
+  })
+
+  it('retries only the batches that were not confirmed', async () => {
+    const user = userEvent.setup()
+    vi.mocked(previewPlaylist).mockResolvedValueOnce(batch(0, 50, 60)).mockResolvedValueOnce(batch(50, null, 60))
+    vi.mocked(confirmPlaylist).mockResolvedValueOnce(done).mockRejectedValueOnce(new Error('boom'))
+    renderPlaylist()
+    await loadPreview(user)
+    await user.click(screen.getByRole('button', { name: /analizar toda la playlist/i }))
+    await waitFor(() => expect(previewPlaylist).toHaveBeenCalledTimes(2))
+    await pickDestination(user)
+
+    await user.click(screen.getByRole('button', { name: /confirmar cambios/i }))
+    await screen.findByText(/no se vuelven a enviar/i)
+    await user.click(screen.getByRole('button', { name: /confirmar cambios/i }))
+
+    await screen.findByText(/2 agregadas/i)
+    expect(vi.mocked(confirmPlaylist).mock.calls.map(([syncId]) => syncId)).toEqual([100, 150, 150])
+  })
+
+  it('can show only the doubtful matches', async () => {
+    const user = userEvent.setup()
+    const data = batch(0, null, 2)
+    data.items.push({
+      item_id: 2,
+      video: { ...data.items[0].video, video_id: 'x', title: 'Sin coincidencia' },
+      candidates: [],
+    })
+    vi.mocked(previewPlaylist).mockResolvedValue(data)
+    renderPlaylist()
+    await loadPreview(user)
+
+    await user.click(screen.getByLabelText(/solo las dudosas \(1\)/i))
+
+    expect(screen.getByText('Sin coincidencia')).toBeInTheDocument()
+    expect(screen.queryByText('Video 0')).not.toBeInTheDocument()
   })
 })

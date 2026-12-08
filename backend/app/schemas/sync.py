@@ -53,6 +53,11 @@ class SyncOut(BaseModel):
     items: list[SyncItemOut] = []
 
 
+class PlaylistProgress(BaseModel):
+    done: int
+    total: int
+
+
 class PlaylistPreviewRequest(BaseModel):
     youtube_url: str
     # Start of the batch, for playlists longer than one batch (see

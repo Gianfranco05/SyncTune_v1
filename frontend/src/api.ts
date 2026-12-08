@@ -6,6 +6,7 @@ import type {
   PlaylistCompareResponse,
   PlaylistHealthResponse,
   PlaylistPreviewResponse,
+  PlaylistProgress,
   PlaylistSelection,
   PlaylistTrack,
   Sync,
@@ -116,6 +117,10 @@ export function getSyncDetail(syncId: number): Promise<Sync> {
 
 export function getDashboard(): Promise<DashboardResponse> {
   return request('/api/dashboard')
+}
+
+export function getPlaylistProgress(): Promise<PlaylistProgress> {
+  return request('/api/sync/playlist/progress')
 }
 
 export function previewPlaylist(youtubeUrl: string, offset = 0): Promise<PlaylistPreviewResponse> {

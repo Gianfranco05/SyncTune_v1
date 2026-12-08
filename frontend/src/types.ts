@@ -40,6 +40,11 @@ export interface Playlist {
   name: string
 }
 
+export interface PlaylistProgress {
+  done: number
+  total: number
+}
+
 export interface YoutubePlaylist {
   id: string
   title: string
