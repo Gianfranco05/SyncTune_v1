@@ -33,7 +33,7 @@ _PLAYLIST_MATCH_CONCURRENCY = 5
 async def _match_candidates(access_token: str, video: dict, limit: int) -> list[dict]:
     candidates: list[dict] = []
     seen_ids: set[str] = set()
-    for query in matching_service.build_search_queries(video["title"]):
+    for query in matching_service.build_search_queries(video["title"], video.get("channel_title")):
         results = await spotify_service.search_tracks(access_token, query, limit=5)
         for r in results:
             if r["id"] not in seen_ids:
@@ -50,6 +50,7 @@ async def _match_candidates(access_token: str, video: dict, limit: int) -> list[
             candidate_artists=candidate["artists"],
             candidate_album=candidate["album"],
             candidate_duration_ms=candidate["duration_ms"],
+            channel_title=video.get("channel_title"),
         )
         candidate["confidence"] = score
         candidate["confidence_level"] = matching_service.confidence_level(score)

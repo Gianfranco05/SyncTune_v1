@@ -1,3 +1,5 @@
+import pytest
+
 from app.services import matching_service as m
 
 
@@ -134,3 +136,77 @@ class TestScoreCandidate:
             candidate_duration_ms=None,
         )
         assert live_candidate > studio_candidate
+
+
+def _score(video_title, name, artists, channel=None):
+    return m.score_candidate(
+        video_title=video_title,
+        video_duration_ms=200_000,
+        candidate_name=name,
+        candidate_artists=artists,
+        candidate_album="Album",
+        candidate_duration_ms=200_000,
+        channel_title=channel,
+    )
+
+
+class TestTopicChannel:
+    def test_topic_channel_supplies_the_artist(self):
+        assert _score("Blinding Lights", "Blinding Lights", "The Weeknd", "The Weeknd - Topic") >= m.CONFIDENCE_HIGH
+
+    def test_dash_inside_a_topic_title_is_not_an_artist_separator(self):
+        score = _score("Here Comes the Sun - 2019 Mix", "Here Comes The Sun - 2019 Mix", "The Beatles", "The Beatles - Topic")
+        assert score >= m.CONFIDENCE_HIGH
+
+    def test_topic_artist_goes_into_the_search_query(self):
+        queries = m.build_search_queries("Blinding Lights", "The Weeknd - Topic")
+        assert queries[0] == "track:Blinding Lights artist:The Weeknd"
+
+    def test_ordinary_channels_are_still_not_trusted(self):
+        assert m.build_search_queries("Blinding Lights", "MusicaLetras HD") == m.build_search_queries("Blinding Lights")
+
+    def test_various_artists_topic_channel_is_ignored(self):
+        assert m.build_search_queries("Song", "Various Artists - Topic") == m.build_search_queries("Song")
+
+
+class TestCollaborations:
+    def test_one_artist_in_title_many_on_spotify(self):
+        assert _score("Dua Lipa - Levitating", "Levitating", "Dua Lipa, DaBaby") >= m.CONFIDENCE_HIGH
+
+    def test_featuring_in_the_title(self):
+        score = _score("Dua Lipa ft. DaBaby - Levitating", "Levitating (feat. DaBaby)", "Dua Lipa, DaBaby")
+        assert score >= m.CONFIDENCE_HIGH
+
+    def test_band_name_with_ampersand_still_matches_whole(self):
+        assert _score("Simon & Garfunkel - The Boxer", "The Boxer", "Simon & Garfunkel") >= m.CONFIDENCE_HIGH
+
+    def test_a_different_artist_is_still_penalised(self):
+        assert _score("Dua Lipa - Levitating", "Levitating", "Karaoke Kings, DaBeat") < m.CONFIDENCE_MEDIUM + 5
+
+
+class TestReversedOrder:
+    def test_track_dash_artist_scores_as_a_match(self):
+        assert _score("Levitating - Dua Lipa", "Levitating", "Dua Lipa") >= m.CONFIDENCE_HIGH
+
+    def test_reversed_field_query_is_offered(self):
+        assert "track:Levitating artist:Dua Lipa" in m.build_search_queries("Levitating - Dua Lipa")
+
+
+class TestVersionKeywordsMatchWholeWords:
+    @pytest.mark.parametrize("title", ["Pearl Jam - Alive", "Oliver Tree - Hurt", "Deliverance", "Undercover Martyn"])
+    def test_keyword_inside_another_word_is_not_a_version(self, title):
+        assert m.detect_version(title) is None
+
+    @pytest.mark.parametrize(
+        "title,version",
+        [
+            ("Song (Live)", "live"),
+            ("Cancion en vivo", "live"),
+            ("Song - Remastered 2011", "remastered"),
+            ("Song (2011 Remaster)", "remastered"),
+            ("Song (Remixed)", "remix"),
+            ("Song [Acústico]", "acoustic"),
+        ],
+    )
+    def test_real_version_tags_are_still_detected(self, title, version):
+        assert m.detect_version(title) == version
