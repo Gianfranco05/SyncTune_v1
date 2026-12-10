@@ -33,6 +33,10 @@ _PLAYLIST_MATCH_CONCURRENCY = 5
 # user_id -> (songs matched, songs in the batch) for the preview in flight.
 # In memory on purpose: single-process personal app, only used to draw a bar.
 playlist_progress: dict[int, tuple[int, int]] = {}
+# Sync ids with a confirm in flight (same single-process assumption): the
+# status only flips after Spotify answers, so a second confirm must be
+# turned away meanwhile.
+confirming: set[int] = set()
 
 
 async def _match_candidates(access_token: str, video: dict, limit: int) -> list[dict]:
@@ -72,7 +76,81 @@ async def analyze_youtube_video(access_token: str, url: str) -> dict:
     return {"video": video, "candidates": candidates}
 
 
-def create_pending_sync(db: Session, user_id: int, video: dict) -> Sync:
+def _pending_item(sync_id: int, video: dict, candidates: list[dict] | None) -> SyncItem:
+    return SyncItem(
+        sync_id=sync_id,
+        source_id=video["video_id"],
+        source_title=video["title"],
+        channel_title=video.get("channel_title"),
+        duration_ms=video.get("duration_ms"),
+        candidates=candidates,
+        status=SyncItemStatus.review,
+    )
+
+
+def get_review(sync: Sync) -> dict:
+    """Rebuilds the review screen from what was stored at preview time."""
+    items = sorted(sync.items, key=lambda i: i.id)
+    return {
+        "sync_id": sync.id,
+        "source_name": sync.source_name,
+        "needs_search": any(item.candidates is None for item in items),
+        "items": [
+            {
+                "item_id": item.id,
+                "video": {
+                    "video_id": item.source_id,
+                    "title": item.source_title,
+                    "channel_title": item.channel_title or "",
+                    "duration_ms": item.duration_ms,
+                },
+                "candidates": item.candidates or [],
+            }
+            for item in items
+        ],
+    }
+
+
+async def search_missing_candidates(db: Session, sync: Sync, access_token: str) -> None:
+    """For reviews saved before candidates were persisted. Only items still
+    without them are searched, so retrying after a failure resumes."""
+    missing = [item for item in sync.items if item.candidates is None]
+    if not missing:
+        return
+    # A video that is private or gone by now is absent from the answer; the
+    # stored title is still enough to search with.
+    videos = {v["video_id"]: v for v in await youtube_service.fetch_videos_bulk([i.source_id for i in missing])}
+    limit = 5 if len(sync.items) == 1 else 3
+    semaphore = asyncio.Semaphore(_PLAYLIST_MATCH_CONCURRENCY)
+
+    async def _match_one(item: SyncItem) -> None:
+        video = videos.get(item.source_id) or {
+            "title": item.source_title,
+            "channel_title": item.channel_title,
+            "duration_ms": item.duration_ms,
+        }
+        async with semaphore:
+            candidates = await _match_candidates(access_token, video, limit=limit)
+        item.channel_title = video.get("channel_title")
+        item.duration_ms = video.get("duration_ms")
+        item.candidates = candidates
+
+    try:
+        await asyncio.gather(*(_match_one(item) for item in missing))
+    finally:
+        db.commit()
+
+
+def discard_sync(db: Session, sync: Sync) -> Sync:
+    # Marked, not deleted: it stays visible in the history.
+    sync.status = SyncStatus.cancelled
+    db.commit()
+    db.refresh(sync)
+    logger.info("sync_discarded", extra={"sync_id": sync.id})
+    return sync
+
+
+def create_pending_sync(db: Session, user_id: int, video: dict, candidates: list[dict] | None = None) -> Sync:
     sync = Sync(
         user_id=user_id,
         source="youtube",
@@ -83,13 +161,7 @@ def create_pending_sync(db: Session, user_id: int, video: dict) -> Sync:
     db.add(sync)
     db.flush()
 
-    item = SyncItem(
-        sync_id=sync.id,
-        source_id=video["video_id"],
-        source_title=video["title"],
-        status=SyncItemStatus.review,
-    )
-    db.add(item)
+    db.add(_pending_item(sync.id, video, candidates))
     db.commit()
     db.refresh(sync)
     logger.info("sync_started", extra={"sync_id": sync.id, "user_id": user_id, "source": "video"})
@@ -194,13 +266,7 @@ def create_pending_playlist_sync(
 
     item_ids: list[int] = []
     for entry in items:
-        video = entry["video"]
-        item = SyncItem(
-            sync_id=sync.id,
-            source_id=video["video_id"],
-            source_title=video["title"],
-            status=SyncItemStatus.review,
-        )
+        item = _pending_item(sync.id, entry["video"], entry.get("candidates"))
         db.add(item)
         db.flush()
         item_ids.append(item.id)

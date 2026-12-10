@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, Float, ForeignKey, String, func
+from sqlalchemy import JSON, DateTime, Enum, Float, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -34,5 +34,10 @@ class SyncItem(Base):
     )
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # What the review screen needs to be reopened later. `candidates` NULL
+    # means they were never stored; [] means the search found nothing.
+    channel_title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    candidates: Mapped[list[dict] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
     sync: Mapped["Sync"] = relationship(back_populates="items")

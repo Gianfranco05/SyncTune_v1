@@ -27,6 +27,9 @@ class TestUnauthenticatedAccessIsRejected:
             ("get", "/api/sync/history", None),
             ("get", "/api/sync/playlist/progress", None),
             ("get", "/api/sync/1", None),
+            ("get", "/api/sync/1/review", None),
+            ("post", "/api/sync/1/rematch", None),
+            ("post", "/api/sync/1/discard", None),
             (
                 "post",
                 "/api/sync/playlist/preview",

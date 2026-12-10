@@ -130,6 +130,14 @@ export interface PlaylistPreviewResponse {
   items: PlaylistPreviewItem[]
 }
 
+export interface SyncReview {
+  sync_id: number
+  source_name: string
+  // Saved before candidates were stored: they must be searched again.
+  needs_search: boolean
+  items: PlaylistPreviewItem[]
+}
+
 export interface PlaylistSelection {
   item_id: number
   track_id: string | null

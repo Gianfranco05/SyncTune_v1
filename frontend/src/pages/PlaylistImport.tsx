@@ -1,42 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import {
-  confirmPlaylist,
-  createPlaylist,
   getPlaylistProgress,
-  getPlaylists,
   getYoutubePlaylists,
   getYoutubeStatus,
   previewPlaylist,
   spotifyLoginUrl,
   youtubeLoginUrl,
 } from '../api'
-import { CONFIDENCE_LABEL, friendlyError } from '../format'
+import { friendlyError } from '../format'
 import { loadSettings, type SyncSettings } from '../settings'
-import type {
-  Playlist,
-  PlaylistPreviewItem,
-  PlaylistPreviewResponse,
-  PlaylistProgress,
-  Sync,
-  SpotifyTrackCandidate,
-  YoutubePlaylist,
-} from '../types'
-import ManualSearch from './ManualSearch'
-
-// item_id -> chosen candidate, or null to skip that song.
-type Selections = Record<number, SpotifyTrackCandidate | null>
+import type { PlaylistPreviewResponse, PlaylistProgress, Sync, YoutubePlaylist } from '../types'
+import { DestinationPicker, DoubtfulFilter, PlaylistResult, PlaylistRows } from './review'
+import {
+  confirmBatch,
+  isDoubtful,
+  NO_DESTINATION_MESSAGE,
+  topPicks,
+  useDestination,
+  type Selections,
+} from './reviewActions'
 
 const PROGRESS_POLL_MS = 700
-
-// Worth a human look: nothing found, or the best match isn't a confident one.
-function isDoubtful(item: PlaylistPreviewItem): boolean {
-  return item.candidates[0]?.confidence_level !== 'alta'
-}
-
-function topPicks(batch: PlaylistPreviewResponse): Selections {
-  return Object.fromEntries(batch.items.map((item) => [item.item_id, item.candidates[0] ?? null]))
-}
 
 export default function PlaylistImport() {
   const [settings] = useState<SyncSettings>(loadSettings)
@@ -51,13 +35,8 @@ export default function PlaylistImport() {
   const [onlyDoubtful, setOnlyDoubtful] = useState(false)
   const stopRequested = useRef(false)
   const [selections, setSelections] = useState<Selections>({})
-  // Candidates picked by hand, per item — offered in that row's dropdown.
-  const [manualCandidates, setManualCandidates] = useState<Record<number, SpotifyTrackCandidate[]>>({})
-  const [searchingItem, setSearchingItem] = useState<number | null>(null)
-  const [playlists, setPlaylists] = useState<Playlist[]>([])
+  const destination = useDestination()
   const [youtubePlaylists, setYoutubePlaylists] = useState<YoutubePlaylist[]>([])
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState('')
-  const [newPlaylistName, setNewPlaylistName] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Confirmed batches, in the same order as `batches`.
@@ -75,7 +54,6 @@ export default function PlaylistImport() {
         }
       })
       .catch(() => setYoutubeConnected(false))
-    getPlaylists().then(setPlaylists).catch(() => setPlaylists([]))
   }, [])
 
   // Leaving the screen stops the all-batches loop after the current request.
@@ -105,13 +83,11 @@ export default function PlaylistImport() {
     setError(null)
     setBatches([])
     setResults([])
-    setManualCandidates({})
-    setSearchingItem(null)
     setOnlyDoubtful(false)
     try {
       const data = await fetchBatch(url, offset)
       setPreviewUrl(url)
-      setSelections(topPicks(data))
+      setSelections(topPicks(data.items))
       setBatches([data])
     } catch (e) {
       setError(friendlyError(e))
@@ -130,7 +106,7 @@ export default function PlaylistImport() {
       let offset = batches[batches.length - 1]?.next_offset ?? null
       while (offset !== null && !stopRequested.current) {
         const data = await fetchBatch(previewUrl, offset)
-        setSelections((prev) => ({ ...prev, ...topPicks(data) }))
+        setSelections((prev) => ({ ...prev, ...topPicks(data.items) }))
         setBatches((prev) => [...prev, data])
         offset = data.next_offset
       }
@@ -146,40 +122,15 @@ export default function PlaylistImport() {
     setLoading(true)
     setError(null)
     try {
-      let playlistId = selectedPlaylistId
-      let playlistName = playlists.find((p) => p.id === selectedPlaylistId)?.name ?? ''
-      if (!playlistId && newPlaylistName.trim()) {
-        const created = await createPlaylist(newPlaylistName.trim())
-        playlistId = created.id
-        playlistName = created.name
-        setPlaylists((prev) => [...prev, created])
-        setSelectedPlaylistId(created.id)
-        setNewPlaylistName('')
-      }
-      if (!playlistId) {
-        setError('Elegí una playlist o creá una nueva antes de confirmar.')
+      const target = await destination.resolve()
+      if (!target) {
+        setError(NO_DESTINATION_MESSAGE)
         return
       }
 
       // One at a time: duplicate detection must see the previous batch's songs.
       for (const batch of batches.slice(results.length)) {
-        const sync = await confirmPlaylist(batch.sync_id, {
-          playlist_id: playlistId,
-          playlist_name: playlistName,
-          selections: batch.items.map((item) => {
-            const chosen = selections[item.item_id]
-            return {
-              item_id: item.item_id,
-              track_id: chosen?.id ?? null,
-              track_uri: chosen?.uri ?? null,
-              track_name: chosen?.name ?? null,
-              track_artists: chosen?.artists ?? null,
-              // A hand-picked track has no real match score to record.
-              confidence: chosen && !chosen.manual ? chosen.confidence : null,
-              skip: !chosen,
-            }
-          }),
-        })
+        const sync = await confirmBatch(batch.sync_id, batch.items, selections, target)
         // Recorded right away, so a retry after a failure skips this batch.
         setResults((prev) => [...prev, sync])
       }
@@ -188,12 +139,6 @@ export default function PlaylistImport() {
     } finally {
       setLoading(false)
     }
-  }
-
-  function pickManual(itemId: number, candidate: SpotifyTrackCandidate) {
-    setManualCandidates((prev) => ({ ...prev, [itemId]: [...(prev[itemId] ?? []), candidate] }))
-    setSelections((prev) => ({ ...prev, [itemId]: candidate }))
-    setSearchingItem(null)
   }
 
   function pickYoutubePlaylist(id: string) {
@@ -231,22 +176,7 @@ export default function PlaylistImport() {
   }
 
   if (batches.length > 0 && results.length === batches.length) {
-    const counts = { imported: 0, duplicate: 0, skipped: 0 }
-    for (const item of results.flatMap((sync) => sync.items)) {
-      if (item.status === 'imported') counts.imported++
-      else if (item.status === 'duplicate') counts.duplicate++
-      else if (item.status === 'skipped') counts.skipped++
-    }
-    return (
-      <div className="result-banner">
-        <p>
-          ✓ {counts.imported} agregadas, {counts.duplicate} ya existían, {counts.skipped} ignoradas — playlist{' '}
-          <strong>{results[0].destination_name}</strong>.
-        </p>
-        {nextBatch && <p>{nextBatch}</p>}
-        <Link to="/history">Ver en el historial</Link>
-      </div>
-    )
+    return <PlaylistResult results={results}>{nextBatch && <p>{nextBatch}</p>}</PlaylistResult>
   }
 
   return (
@@ -331,10 +261,7 @@ export default function PlaylistImport() {
 
           <div className="review-toolbar">
             {!isSimple && (
-              <label className="checkbox-inline">
-                <input type="checkbox" checked={onlyDoubtful} onChange={(e) => setOnlyDoubtful(e.target.checked)} />
-                Ver solo las dudosas ({doubtfulCount})
-              </label>
+              <DoubtfulFilter checked={onlyDoubtful} count={doubtfulCount} onChange={setOnlyDoubtful} />
             )}
             {last.next_offset !== null && results.length === 0 && (
               <button className="button-ghost" onClick={handleLoadAll} disabled={loading}>
@@ -345,90 +272,14 @@ export default function PlaylistImport() {
 
           {onlyDoubtful && doubtfulCount === 0 && <p className="empty-hint">No hay coincidencias dudosas.</p>}
 
-          <ul className="playlist-rows">
-            {visibleItems.map((item) => {
-              const chosen = selections[item.item_id]
-              const options = [...item.candidates, ...(manualCandidates[item.item_id] ?? [])]
-              const canSearch = !isSimple || item.candidates.length === 0
-              return (
-                <li key={item.item_id} className="playlist-row">
-                  <div className="playlist-row-source">{item.video.title}</div>
-                  {isSimple ? (
-                    <div className="playlist-row-source">{chosen ? `${chosen.name} — ${chosen.artists}` : 'Ignorar'}</div>
-                  ) : (
-                    <select
-                      aria-label={`Coincidencia para ${item.video.title}`}
-                      value={chosen ? chosen.id : ''}
-                      onChange={(e) => {
-                        const candidate = options.find((c) => c.id === e.target.value) ?? null
-                        setSelections((prev) => ({ ...prev, [item.item_id]: candidate }))
-                      }}
-                    >
-                      <option value="">Ignorar</option>
-                      {options.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} — {c.artists}
-                          {c.manual ? ' (manual)' : ` (${c.confidence.toFixed(0)}%)`}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {!isSimple &&
-                    (chosen ? (
-                      chosen.manual ? (
-                        <span className="badge">manual</span>
-                      ) : (
-                        <span
-                          className={`badge badge-${chosen.confidence_level}`}
-                          title={CONFIDENCE_LABEL[chosen.confidence_level]}
-                        >
-                          {chosen.confidence.toFixed(0)}%
-                        </span>
-                      )
-                    ) : (
-                      <span className="badge">—</span>
-                    ))}
-                  {canSearch && (
-                    <div className="playlist-row-manual">
-                      <button
-                        className="link-button"
-                        onClick={() => setSearchingItem(searchingItem === item.item_id ? null : item.item_id)}
-                      >
-                        Buscar manualmente
-                      </button>
-                      {searchingItem === item.item_id && (
-                        <ManualSearch onPick={(candidate) => pickManual(item.item_id, candidate)} />
-                      )}
-                    </div>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
+          <PlaylistRows
+            items={visibleItems}
+            selections={selections}
+            onSelect={(itemId, candidate) => setSelections((prev) => ({ ...prev, [itemId]: candidate }))}
+            isSimple={isSimple}
+          />
 
-          <div className="playlist-picker">
-            <select
-              aria-label="Playlist destino en Spotify"
-              value={selectedPlaylistId}
-              onChange={(e) => setSelectedPlaylistId(e.target.value)}
-            >
-              <option value="">Elegí una playlist destino</option>
-              <optgroup label="♪ Spotify — tus playlists">
-                {playlists.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-            <span>o</span>
-            <input
-              type="text"
-              placeholder="Nombre de playlist nueva"
-              value={newPlaylistName}
-              onChange={(e) => setNewPlaylistName(e.target.value)}
-            />
-          </div>
+          <DestinationPicker destination={destination} placeholder="Elegí una playlist destino" />
 
           <div className="preview-summary">
             <p>

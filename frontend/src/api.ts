@@ -12,6 +12,7 @@ import type {
   Sync,
   SpotifyMe,
   SyncPreviewResponse,
+  SyncReview,
   YoutubeMe,
   YoutubePlaylist,
 } from './types'
@@ -113,6 +114,18 @@ export function getSyncHistory(): Promise<Sync[]> {
 
 export function getSyncDetail(syncId: number): Promise<Sync> {
   return request(`/api/sync/${syncId}`)
+}
+
+export function getSyncReview(syncId: number): Promise<SyncReview> {
+  return request(`/api/sync/${syncId}/review`)
+}
+
+export function rematchSync(syncId: number): Promise<SyncReview> {
+  return request(`/api/sync/${syncId}/rematch`, { method: 'POST' })
+}
+
+export function discardSync(syncId: number): Promise<Sync> {
+  return request(`/api/sync/${syncId}/discard`, { method: 'POST' })
 }
 
 export function getDashboard(): Promise<DashboardResponse> {

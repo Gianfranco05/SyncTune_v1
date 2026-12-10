@@ -80,6 +80,14 @@ class PlaylistPreviewResponse(BaseModel):
     items: list[PlaylistPreviewItem]
 
 
+class SyncReviewResponse(BaseModel):
+    sync_id: int
+    source_name: str
+    # Saved before candidates were stored: they must be searched again.
+    needs_search: bool
+    items: list[PlaylistPreviewItem]
+
+
 class PlaylistSelection(BaseModel):
     item_id: int
     track_id: str | None = None

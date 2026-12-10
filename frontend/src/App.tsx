@@ -4,6 +4,7 @@ import { getSpotifyMe, spotifyLogout } from './api'
 import type { SpotifyMe } from './types'
 import Home from './pages/Home'
 import History from './pages/History'
+import ResumeReview from './pages/ResumeReview'
 import Connections from './pages/Connections'
 import Dashboard from './pages/Dashboard'
 import PlaylistTools from './pages/PlaylistTools'
@@ -171,6 +172,7 @@ function App() {
         <Route path="/dashboard" element={me.authenticated ? <Dashboard /> : <Home me={me} />} />
         <Route path="/playlists" element={me.authenticated ? <PlaylistTools /> : <Home me={me} />} />
         <Route path="/history" element={me.authenticated ? <History /> : <Home me={me} />} />
+        <Route path="/history/:syncId" element={me.authenticated ? <ResumeReview /> : <Home me={me} />} />
         <Route
           path="/connections"
           element={me.authenticated ? <Connections spotifyMe={me} onSpotifyChange={setMe} /> : <Home me={me} />}

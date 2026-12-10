@@ -1,32 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { confirmSync, createPlaylist, getPlaylists, previewSync, spotifyLoginUrl } from '../api'
-import { CONFIDENCE_LABEL, friendlyError } from '../format'
+import { previewSync, spotifyLoginUrl } from '../api'
+import { friendlyError } from '../format'
 import { loadSettings, type SyncSettings } from '../settings'
-import type { Playlist, Sync, SpotifyTrackCandidate, SyncPreviewResponse } from '../types'
-import ManualSearch from './ManualSearch'
+import type { Sync, SpotifyTrackCandidate, SyncPreviewResponse } from '../types'
+import { SongResult, SongReview } from './review'
+import { confirmSong, NO_DESTINATION_MESSAGE, useDestination } from './reviewActions'
 
 export default function SongImport() {
   const [settings] = useState<SyncSettings>(loadSettings)
   const [youtubeUrl, setYoutubeUrl] = useState('')
   const [preview, setPreview] = useState<SyncPreviewResponse | null>(null)
   const [selectedCandidate, setSelectedCandidate] = useState<SpotifyTrackCandidate | null>(null)
-  const [playlists, setPlaylists] = useState<Playlist[]>([])
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState('')
-  const [newPlaylistName, setNewPlaylistName] = useState('')
+  const destination = useDestination()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<Sync | null>(null)
   const autoConfirmedFor = useRef<number | null>(null)
-  // Tracks picked by hand via "Buscar manualmente", listed next to the automatic candidates.
-  const [manualCandidates, setManualCandidates] = useState<SpotifyTrackCandidate[]>([])
-  const [showManual, setShowManual] = useState(false)
-
   const isSimple = settings.displayMode === 'simple'
-
-  useEffect(() => {
-    getPlaylists().then(setPlaylists).catch(() => setPlaylists([]))
-  }, [])
 
   async function handlePreview() {
     if (!youtubeUrl.trim()) return
@@ -36,8 +26,6 @@ export default function SongImport() {
     setSelectedCandidate(null)
     setResult(null)
     autoConfirmedFor.current = null
-    setManualCandidates([])
-    setShowManual(false)
     try {
       const data = await previewSync(youtubeUrl.trim())
       setPreview(data)
@@ -56,30 +44,12 @@ export default function SongImport() {
     setLoading(true)
     setError(null)
     try {
-      let playlistId = selectedPlaylistId
-      let playlistName = playlists.find((p) => p.id === selectedPlaylistId)?.name ?? ''
-      if (!playlistId && newPlaylistName.trim()) {
-        const created = await createPlaylist(newPlaylistName.trim())
-        playlistId = created.id
-        playlistName = created.name
-        setPlaylists((prev) => [...prev, created])
-        setSelectedPlaylistId(created.id)
-        setNewPlaylistName('')
-      }
-      if (!playlistId) {
-        setError('Elegí una playlist o creá una nueva antes de confirmar.')
+      const target = await destination.resolve()
+      if (!target) {
+        setError(NO_DESTINATION_MESSAGE)
         return
       }
-      const sync = await confirmSync(preview.sync_id, {
-        track_id: selectedCandidate.id,
-        track_uri: selectedCandidate.uri,
-        track_name: selectedCandidate.name,
-        track_artists: selectedCandidate.artists,
-        // A hand-picked track has no real match score to record.
-        confidence: selectedCandidate.manual ? null : selectedCandidate.confidence,
-        playlist_id: playlistId,
-        playlist_name: playlistName,
-      })
+      const sync = await confirmSong(preview.sync_id, selectedCandidate, target)
       setResult(sync)
     } catch (e) {
       setError(friendlyError(e))
@@ -94,7 +64,7 @@ export default function SongImport() {
   // a "big operation" and always need explicit confirmation).
   useEffect(() => {
     if (settings.safetyMode !== 'rapido') return
-    if (!preview || !selectedCandidate || !selectedPlaylistId) return
+    if (!preview || !selectedCandidate || !destination.selectedId) return
     // A hand-picked track never auto-confirms: fast mode trusts the match
     // score, and a manual pick has none.
     if (selectedCandidate.manual || selectedCandidate.confidence < settings.fastModeThreshold) return
@@ -102,11 +72,8 @@ export default function SongImport() {
     autoConfirmedFor.current = preview.sync_id
     handleConfirm()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedPlaylistId, selectedCandidate, preview, settings.safetyMode, settings.fastModeThreshold])
+  }, [destination.selectedId, selectedCandidate, preview, settings.safetyMode, settings.fastModeThreshold])
 
-  const item = result?.items[0]
-  const allCandidates = preview ? [...preview.candidates, ...manualCandidates] : []
-  const canSearchManually = !isSimple || (preview?.candidates.length ?? 0) === 0
 
   return (
     <div>
@@ -134,21 +101,7 @@ export default function SongImport() {
         </p>
       )}
 
-      {result && item && (
-        <div className="result-banner">
-          {item.status === 'duplicate' ? (
-            <p>
-              ⚠ "{item.destination_title}" ya estaba en <strong>{result.destination_name}</strong> — no se
-              agregó de nuevo.
-            </p>
-          ) : (
-            <p>
-              ✓ "{item.destination_title}" se agregó a <strong>{result.destination_name}</strong>.
-            </p>
-          )}
-          <Link to="/history">Ver en el historial</Link>
-        </div>
-      )}
+      {result && <SongResult sync={result} />}
 
       {preview && !result && (
         <div className="results">
@@ -156,99 +109,16 @@ export default function SongImport() {
             Video: <strong>{preview.video.title}</strong> — {preview.video.channel_title}
           </p>
 
-          {preview.candidates.length === 0 && (
-            <div className="empty-state">
-              <p>No encontramos una coincidencia confiable para esta canción.</p>
-            </div>
-          )}
-
-          {isSimple ? (
-            selectedCandidate && (
-              <div className="candidate selected">
-                {selectedCandidate.album_image && <img src={selectedCandidate.album_image} alt="" />}
-                <div className="candidate-info">
-                  <div className="candidate-name">{selectedCandidate.name}</div>
-                  <div className="candidate-artists">{selectedCandidate.artists}</div>
-                </div>
-              </div>
-            )
-          ) : (
-            <ul className="candidates">
-              {allCandidates.map((candidate) => (
-                <li
-                  key={candidate.id}
-                  className={`candidate ${selectedCandidate?.id === candidate.id ? 'selected' : ''}`}
-                  onClick={() => setSelectedCandidate(candidate)}
-                >
-                  {candidate.album_image && <img src={candidate.album_image} alt="" />}
-                  <div className="candidate-info">
-                    <div className="candidate-name">{candidate.name}</div>
-                    <div className="candidate-artists">{candidate.artists}</div>
-                  </div>
-                  <span
-                    className={`badge badge-${candidate.confidence_level}`}
-                    title={CONFIDENCE_LABEL[candidate.confidence_level]}
-                  >
-                    {candidate.manual ? 'manual' : `${candidate.confidence.toFixed(0)}%`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {canSearchManually && (
-            <div className="manual-search-toggle">
-              <button className="link-button" onClick={() => setShowManual((v) => !v)}>
-                Buscar manualmente
-              </button>
-              {showManual && (
-                <ManualSearch
-                  onPick={(candidate) => {
-                    setManualCandidates((prev) => [...prev, candidate])
-                    setSelectedCandidate(candidate)
-                    setShowManual(false)
-                  }}
-                />
-              )}
-            </div>
-          )}
-
-          {selectedCandidate && (
-            <div className="playlist-picker">
-              <select value={selectedPlaylistId} onChange={(e) => setSelectedPlaylistId(e.target.value)}>
-                <option value="">Elegí una playlist</option>
-                <optgroup label="♪ Spotify — tus playlists">
-                  {playlists.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-              <span>o</span>
-              <input
-                type="text"
-                placeholder="Nombre de playlist nueva"
-                value={newPlaylistName}
-                onChange={(e) => setNewPlaylistName(e.target.value)}
-              />
-            </div>
-          )}
-
-          {selectedCandidate && (
-            <div className="preview-summary">
-              <p>
-                Se va a agregar <strong>{selectedCandidate.name}</strong> ({selectedCandidate.artists}) a{' '}
-                <strong>
-                  {playlists.find((p) => p.id === selectedPlaylistId)?.name || newPlaylistName || '(elegí una playlist)'}
-                </strong>
-                .
-              </p>
-              <button onClick={handleConfirm} disabled={loading}>
-                Confirmar cambios
-              </button>
-            </div>
-          )}
+          <SongReview
+            key={preview.sync_id}
+            candidates={preview.candidates}
+            selected={selectedCandidate}
+            onSelect={setSelectedCandidate}
+            isSimple={isSimple}
+            destination={destination}
+            loading={loading}
+            onConfirm={handleConfirm}
+          />
         </div>
       )}
     </div>

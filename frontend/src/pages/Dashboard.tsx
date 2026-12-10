@@ -72,6 +72,11 @@ export default function Dashboard() {
                   {sync.destination_name && <span>Playlist: {sync.destination_name} · </span>}
                   {formatDate(sync.created_at)}
                 </div>
+                {sync.status === 'review' && (
+                  <div className="history-detail">
+                    <Link to={`/history/${sync.id}`}>Retomar revisión</Link>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
