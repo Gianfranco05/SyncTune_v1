@@ -39,6 +39,7 @@ class SyncItemOut(BaseModel):
     destination_artist: str | None
     status: SyncItemStatus
     confidence: float | None
+    removed_at: datetime | None
 
 
 class SyncOut(BaseModel):
@@ -52,7 +53,35 @@ class SyncOut(BaseModel):
     status: SyncStatus
     created_at: datetime
     completed_at: datetime | None
+    undone_at: datetime | None
+    can_undo: bool
     items: list[SyncItemOut] = []
+
+
+class UndoSong(BaseModel):
+    item_id: int
+    title: str
+    artists: str | None
+    # Only on songs that are kept in the playlist: why.
+    reason: str | None = None
+
+
+class UndoPreviewResponse(BaseModel):
+    playlist_name: str
+    removable: list[UndoSong]
+    gone_count: int
+    kept: list[UndoSong]
+
+
+class UndoRequest(BaseModel):
+    # What the user confirmed; nothing outside this list is removed.
+    item_ids: list[int]
+
+
+class UndoResponse(BaseModel):
+    sync: SyncOut
+    removed_count: int
+    kept: list[UndoSong]
 
 
 class PlaylistProgress(BaseModel):

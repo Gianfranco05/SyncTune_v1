@@ -40,4 +40,7 @@ class SyncItem(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     candidates: Mapped[list[dict] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
+    # When an undo took this imported song out of the playlist.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     sync: Mapped["Sync"] = relationship(back_populates="items")

@@ -90,6 +90,8 @@ export interface SyncItem {
   destination_artist: string | null
   status: SyncItemStatus
   confidence: number | null
+  // Set when undoing the import took this song out of the playlist.
+  removed_at?: string | null
 }
 
 export interface Sync {
@@ -101,7 +103,30 @@ export interface Sync {
   status: SyncStatus
   created_at: string
   completed_at: string | null
+  undone_at?: string | null
+  can_undo?: boolean
   items: SyncItem[]
+}
+
+export interface UndoSong {
+  item_id: number
+  title: string
+  artists: string | null
+  // Only on songs that stay in the playlist: why.
+  reason: string | null
+}
+
+export interface UndoPreview {
+  playlist_name: string
+  removable: UndoSong[]
+  gone_count: number
+  kept: UndoSong[]
+}
+
+export interface UndoResult {
+  sync: Sync
+  removed_count: number
+  kept: UndoSong[]
 }
 
 export interface DashboardStats {

@@ -3,7 +3,7 @@ salir de PostgreSQL." Every field here is a direct aggregate over
 `syncs`/`sync_items`; nothing is estimated or hardcoded.
 """
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Sync, SyncItem, SyncItemStatus, SyncStatus
@@ -14,7 +14,11 @@ def get_dashboard_stats(db: Session, user_id: int) -> dict:
         db.scalar(
             select(func.count(SyncItem.id))
             .join(Sync, Sync.id == SyncItem.sync_id)
-            .where(Sync.user_id == user_id, SyncItem.status == SyncItemStatus.imported)
+            .where(
+                Sync.user_id == user_id,
+                SyncItem.status == SyncItemStatus.imported,
+                SyncItem.removed_at.is_(None),
+            )
         )
         or 0
     )
@@ -36,7 +40,15 @@ def get_dashboard_stats(db: Session, user_id: int) -> dict:
     playlists_touched = (
         db.scalar(
             select(func.count(func.distinct(Sync.destination_name))).where(
-                Sync.user_id == user_id, Sync.destination_name.is_not(None)
+                Sync.user_id == user_id,
+                Sync.destination_name.is_not(None),
+                # An undone import only counts if some of its songs stayed.
+                or_(
+                    Sync.undone_at.is_(None),
+                    Sync.items.any(
+                        and_(SyncItem.status == SyncItemStatus.imported, SyncItem.removed_at.is_(None))
+                    ),
+                ),
             )
         )
         or 0

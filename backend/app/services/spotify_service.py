@@ -13,6 +13,7 @@ The token endpoints are deliberately left out of it.
 """
 
 import asyncio
+from collections.abc import Callable
 from urllib.parse import urlencode
 
 import httpx
@@ -279,6 +280,59 @@ async def add_tracks_to_playlist(access_token: str, playlist_id: str, track_uris
 
 async def add_track_to_playlist(access_token: str, playlist_id: str, track_uri: str) -> None:
     await add_tracks_to_playlist(access_token, playlist_id, [track_uri])
+
+
+async def get_playlist_entries(access_token: str, playlist_id: str) -> list[dict]:
+    """One `{"uri", "added_at"}` per occurrence of a track in the playlist.
+
+    `uri` is the one the playlist actually holds: when Spotify relinks a
+    track for the user's market, the original is under `linked_from`.
+    """
+    fields = "items(added_at,track(id,uri,type,linked_from(uri)),item(id,uri,type,linked_from(uri))),next"
+    async with httpx.AsyncClient() as client:
+        entries = await _get_all_items(
+            client, f"{API_BASE}/playlists/{playlist_id}/items", {"fields": fields, "limit": 100}, access_token
+        )
+    result = []
+    for entry in entries:
+        t = _entry_track(entry)
+        if t is None:
+            continue
+        uri = (t.get("linked_from") or {}).get("uri") or t.get("uri")
+        if not uri:
+            raise ExternalResponseError("Unexpected playlist entry shape: track without 'uri'")
+        result.append({"uri": uri, "added_at": entry.get("added_at")})
+    return result
+
+
+async def remove_tracks_from_playlist(
+    access_token: str,
+    playlist_id: str,
+    track_uris: list[str],
+    on_batch_removed: Callable[[list[str]], None] | None = None,
+) -> None:
+    """Removes tracks in batches of 100 (the max per call).
+
+    Careful: Spotify removes EVERY occurrence of each URI, not just one.
+
+    A failing batch raises and leaves the earlier ones applied;
+    `on_batch_removed` is called after each accepted batch so the caller can
+    record progress. Removing an absent URI does nothing, so retrying is safe.
+    """
+    uris = list(dict.fromkeys(track_uris))
+    async with httpx.AsyncClient() as client:
+        for i in range(0, len(uris), 100):
+            batch = uris[i : i + 100]
+            response = await _send(
+                client,
+                "DELETE",
+                f"{API_BASE}/playlists/{playlist_id}/items",
+                json={"items": [{"uri": uri} for uri in batch]},
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            response.raise_for_status()
+            if on_batch_removed:
+                on_batch_removed(batch)
 
 
 async def get_playlist_track_ids(access_token: str, playlist_id: str) -> set[str]:

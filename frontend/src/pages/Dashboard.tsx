@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getDashboard } from '../api'
-import { formatDate, SYNC_STATUS_LABEL } from '../format'
+import { formatDate, statusKey, statusLabel } from '../format'
 import type { DashboardResponse } from '../types'
 
 function StatTile({ label, value }: { label: string; value: string | number }) {
@@ -64,9 +64,7 @@ export default function Dashboard() {
               <li key={sync.id} className="history-item">
                 <div className="history-main">
                   <strong>{sync.source_name}</strong>
-                  <span className={`status status-${sync.status}`}>
-                    {SYNC_STATUS_LABEL[sync.status] ?? sync.status}
-                  </span>
+                  <span className={`status status-${statusKey(sync)}`}>{statusLabel(sync)}</span>
                 </div>
                 <div className="history-meta">
                   {sync.destination_name && <span>Playlist: {sync.destination_name} · </span>}

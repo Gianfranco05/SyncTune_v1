@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -18,8 +19,12 @@ from app.schemas.sync import (
     SyncPreviewRequest,
     SyncPreviewResponse,
     SyncReviewResponse,
+    UndoPreviewResponse,
+    UndoRequest,
+    UndoResponse,
+    UndoSong,
 )
-from app.services import correction_service, sync_service, youtube_service
+from app.services import correction_service, spotify_service, sync_service, undo_service, youtube_service
 
 router = APIRouter(prefix="/api/sync", tags=["sync"])
 
@@ -45,6 +50,41 @@ def _confirming(sync_id: int):
         yield
     finally:
         sync_service.confirming.discard(sync_id)
+
+
+def _get_undoable_sync(db: Session, sync_id: int, user_id: int) -> Sync:
+    sync = db.get(Sync, sync_id)
+    if not sync or sync.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Sincronización no encontrada.")
+    if sync.undone_at:
+        raise HTTPException(status_code=409, detail="Esta importación ya se deshizo.")
+    if sync.status == SyncStatus.completed and not sync.destination_playlist_id:
+        raise HTTPException(
+            status_code=409,
+            detail="Esta importación es anterior a la función de deshacer: no quedó guardada la playlist.",
+        )
+    if not sync.can_undo:
+        raise HTTPException(status_code=409, detail="Esta importación no tiene canciones para quitar.")
+    return sync
+
+
+@contextmanager
+def _playlist_must_exist():
+    try:
+        yield
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code != 404:
+            raise
+        raise HTTPException(status_code=404, detail="No encontramos la playlist en Spotify.")
+
+
+def _undo_song(item, reason: str | None = None) -> UndoSong:
+    return UndoSong(
+        item_id=item.id,
+        title=item.destination_title or item.source_title,
+        artists=item.destination_artist,
+        reason=reason,
+    )
 
 
 @router.post("/preview", response_model=SyncPreviewResponse)
@@ -173,6 +213,50 @@ def discard(sync_id: int, db: Session = Depends(get_db), user_id: int = Depends(
     if sync_id in sync_service.confirming:
         raise HTTPException(status_code=409, detail="Esta sincronización se está confirmando.")
     return sync_service.discard_sync(db, sync)
+
+
+@router.get("/{sync_id}/undo", response_model=UndoPreviewResponse)
+async def undo_preview(
+    sync_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+    access_token: str = Depends(get_valid_access_token),
+):
+    sync = _get_undoable_sync(db, sync_id, user_id)
+    with _playlist_must_exist():
+        # The current name: the playlist may have been renamed since.
+        playlist = await spotify_service.get_playlist(access_token, sync.destination_playlist_id)
+        plan = await undo_service.plan_undo(db, sync, access_token)
+    return UndoPreviewResponse(
+        playlist_name=playlist["name"],
+        removable=[_undo_song(item) for item in plan["removable"]],
+        gone_count=len(plan["gone"]),
+        kept=[_undo_song(item, reason) for item, reason in plan["kept"]],
+    )
+
+
+@router.post("/{sync_id}/undo", response_model=UndoResponse)
+async def undo(
+    sync_id: int,
+    body: UndoRequest,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+    access_token: str = Depends(get_valid_access_token),
+):
+    sync = _get_undoable_sync(db, sync_id, user_id)
+    if sync_id in undo_service.undoing:
+        raise HTTPException(status_code=409, detail="Esta importación se está deshaciendo.")
+    undo_service.undoing.add(sync_id)
+    try:
+        with _playlist_must_exist():
+            plan = await undo_service.undo_sync(db, sync, access_token, body.item_ids)
+    finally:
+        undo_service.undoing.discard(sync_id)
+    return UndoResponse(
+        sync=SyncOut.model_validate(sync),
+        removed_count=len(plan["removable"]),
+        kept=[_undo_song(item, reason) for item, reason in plan["kept"]],
+    )
 
 
 @router.get("/history", response_model=list[SyncOut])

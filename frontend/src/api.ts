@@ -13,6 +13,8 @@ import type {
   SpotifyMe,
   SyncPreviewResponse,
   SyncReview,
+  UndoPreview,
+  UndoResult,
   YoutubeMe,
   YoutubePlaylist,
 } from './types'
@@ -127,6 +129,14 @@ export function rematchSync(syncId: number): Promise<SyncReview> {
 
 export function discardSync(syncId: number): Promise<Sync> {
   return request(`/api/sync/${syncId}/discard`, { method: 'POST' })
+}
+
+export function getUndoPreview(syncId: number): Promise<UndoPreview> {
+  return request(`/api/sync/${syncId}/undo`)
+}
+
+export function undoSync(syncId: number, itemIds: number[]): Promise<UndoResult> {
+  return request(`/api/sync/${syncId}/undo`, { method: 'POST', body: JSON.stringify({ item_ids: itemIds }) })
 }
 
 export function getDashboard(): Promise<DashboardResponse> {

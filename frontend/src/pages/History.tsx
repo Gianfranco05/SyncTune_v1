@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getSyncHistory } from '../api'
-import { formatDate, friendlyError, SYNC_STATUS_LABEL } from '../format'
+import { formatDate, friendlyError, statusKey, statusLabel } from '../format'
 import type { Sync } from '../types'
 import { discardReview } from './reviewActions'
+import { undoImport } from './undoActions'
 
 export default function History() {
   const [syncs, setSyncs] = useState<Sync[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [undoingId, setUndoingId] = useState<number | null>(null)
+  const [undoMessage, setUndoMessage] = useState<{ syncId: number; text: string } | null>(null)
 
   useEffect(() => {
     getSyncHistory()
@@ -23,6 +26,25 @@ export default function History() {
       if (discarded) setSyncs((prev) => prev && prev.map((s) => (s.id === syncId ? discarded : s)))
     } catch (e) {
       setActionError(friendlyError(e))
+    }
+  }
+
+  async function handleUndo(syncId: number) {
+    setActionError(null)
+    setUndoMessage(null)
+    setUndoingId(syncId)
+    try {
+      const { sync, message } = await undoImport(syncId)
+      if (sync) setSyncs((prev) => prev && prev.map((s) => (s.id === syncId ? sync : s)))
+      if (message) setUndoMessage({ syncId, text: message })
+    } catch (e) {
+      setActionError(friendlyError(e))
+      // Part of the songs may be gone already: show what was recorded.
+      getSyncHistory()
+        .then(setSyncs)
+        .catch(() => {})
+    } finally {
+      setUndoingId(null)
     }
   }
 
@@ -61,11 +83,19 @@ export default function History() {
               )
             : null
 
+          const removed = sync.items.filter((i) => i.removed_at).length
+          // Confirmed before the playlist was recorded: there is nothing safe to undo.
+          const tooOld =
+            sync.status === 'completed' &&
+            !sync.undone_at &&
+            sync.can_undo === false &&
+            sync.items.some((i) => i.status === 'imported' && !i.removed_at)
+
           return (
             <li key={sync.id} className="history-item">
               <div className="history-main">
                 <strong>{sync.source_name}</strong>
-                <span className={`status status-${sync.status}`}>{SYNC_STATUS_LABEL[sync.status] ?? sync.status}</span>
+                <span className={`status status-${statusKey(sync)}`}>{statusLabel(sync)}</span>
               </div>
               {counts ? (
                 <div className="history-detail">
@@ -86,6 +116,27 @@ export default function History() {
                 {sync.destination_name && <span>Playlist: {sync.destination_name} · </span>}
                 {formatDate(sync.created_at)}
               </div>
+              {removed > 0 && (
+                <div className="history-detail">
+                  Quitadas de la playlist: {removed}
+                  {!sync.undone_at && ' (deshacer quedó a medias)'}
+                </div>
+              )}
+              {sync.can_undo && (
+                <div className="history-detail">
+                  <button className="link-button" onClick={() => handleUndo(sync.id)} disabled={undoingId !== null}>
+                    {undoingId === sync.id ? 'Deshaciendo...' : 'Deshacer importación'}
+                  </button>
+                </div>
+              )}
+              {tooOld && (
+                <div className="history-meta">No se puede deshacer: se importó antes de que existiera esta función.</div>
+              )}
+              {undoMessage?.syncId === sync.id && (
+                <div className="history-detail" role="status" style={{ whiteSpace: 'pre-line' }}>
+                  {undoMessage.text}
+                </div>
+              )}
               {sync.status === 'review' && (
                 <div className="review-toolbar history-detail">
                   <Link to={`/history/${sync.id}`}>Retomar revisión</Link>

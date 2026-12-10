@@ -1,4 +1,5 @@
 import { ApiError } from './api'
+import type { Sync } from './types'
 
 export const SYNC_STATUS_LABEL: Record<string, string> = {
   pending: 'Pendiente',
@@ -10,6 +11,15 @@ export const SYNC_STATUS_LABEL: Record<string, string> = {
   partial: 'Parcial',
   failed: 'Falló',
   cancelled: 'Cancelada',
+}
+
+// An undone import keeps its `completed` status; it is shown as its own state.
+export function statusKey(sync: Sync): string {
+  return sync.undone_at ? 'cancelled' : sync.status
+}
+
+export function statusLabel(sync: Sync): string {
+  return sync.undone_at ? 'Deshecha' : (SYNC_STATUS_LABEL[sync.status] ?? sync.status)
 }
 
 export function formatDate(iso: string): string {

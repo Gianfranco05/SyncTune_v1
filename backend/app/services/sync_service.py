@@ -192,6 +192,7 @@ async def confirm_sync(
     correction_service.remember(db, sync.user_id, item, track)
 
     sync.destination_name = playlist_name
+    sync.destination_playlist_id = playlist_id
     sync.status = SyncStatus.completed
     sync.completed_at = datetime.now(timezone.utc)
 
@@ -338,6 +339,7 @@ async def confirm_playlist_sync(
         correction_service.remember(db, sync.user_id, item, track)
 
     sync.destination_name = playlist_name
+    sync.destination_playlist_id = playlist_id
     sync.status = SyncStatus.completed
     sync.completed_at = datetime.now(timezone.utc)
 
