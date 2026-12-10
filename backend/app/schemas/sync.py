@@ -23,6 +23,8 @@ class SyncConfirmRequest(BaseModel):
     track_name: str
     track_artists: str
     confidence: float | None = None
+    # Only used to show the cover when this choice is remembered.
+    track_album_image: str | None = None
     playlist_id: str
     playlist_name: str
 
@@ -95,6 +97,7 @@ class PlaylistSelection(BaseModel):
     track_name: str | None = None
     track_artists: str | None = None
     confidence: float | None = None
+    track_album_image: str | None = None
     skip: bool = False
 
 

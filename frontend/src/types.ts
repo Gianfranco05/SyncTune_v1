@@ -33,6 +33,9 @@ export interface SpotifyTrackCandidate {
   // Picked by hand via "Buscar manualmente": the score is not a real match
   // score, so it is never sent to the backend as a confidence.
   manual?: boolean
+  // The user chose this track for this video before; the backend lists it
+  // first. Its confidence is 0 when the search did not find it.
+  remembered?: boolean
 }
 
 export interface Playlist {
@@ -145,6 +148,7 @@ export interface PlaylistSelection {
   track_name: string | null
   track_artists: string | null
   confidence: number | null
+  track_album_image: string | null
   skip: boolean
 }
 

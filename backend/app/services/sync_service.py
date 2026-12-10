@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.logging import logger
 from app.models import Sync, SyncItem, SyncItemStatus, SyncStatus
-from app.services import matching_service, spotify_service, youtube_service
+from app.services import correction_service, matching_service, spotify_service, youtube_service
 
 # Synchronous, request/response processing (no background jobs yet — that's
 # FASE 13). Each preview handles one BATCH of up to MAX_PLAYLIST_ITEMS
@@ -189,6 +189,7 @@ async def confirm_sync(
     item.destination_artist = track["artists"]
     item.confidence = track.get("confidence")
     item.status = SyncItemStatus.duplicate if is_duplicate else SyncItemStatus.imported
+    correction_service.remember(db, sync.user_id, item, track)
 
     sync.destination_name = playlist_name
     sync.status = SyncStatus.completed
@@ -293,6 +294,7 @@ async def confirm_playlist_sync(
 
     uris_to_add: list[str] = []
     seen_in_batch: set[str] = set()
+    chosen: list[tuple[SyncItem, dict]] = []
 
     for selection in selections:
         item = items_by_id.get(selection["item_id"])
@@ -308,6 +310,18 @@ async def confirm_playlist_sync(
         item.destination_title = selection.get("track_name")
         item.destination_artist = selection.get("track_artists")
         item.confidence = selection.get("confidence")
+        chosen.append(
+            (
+                item,
+                {
+                    "id": track_id,
+                    "uri": selection.get("track_uri"),
+                    "name": selection.get("track_name"),
+                    "artists": selection.get("track_artists"),
+                    "album_image": selection.get("track_album_image"),
+                },
+            )
+        )
 
         if track_id in existing_ids or track_id in seen_in_batch:
             item.status = SyncItemStatus.duplicate
@@ -318,6 +332,10 @@ async def confirm_playlist_sync(
 
     if uris_to_add:
         await spotify_service.add_tracks_to_playlist(access_token, playlist_id, uris_to_add)
+
+    # Only once Spotify accepted the songs: a failed confirm changes nothing.
+    for item, track in chosen:
+        correction_service.remember(db, sync.user_id, item, track)
 
     sync.destination_name = playlist_name
     sync.status = SyncStatus.completed

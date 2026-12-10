@@ -19,7 +19,7 @@ from app.schemas.sync import (
     SyncPreviewResponse,
     SyncReviewResponse,
 )
-from app.services import sync_service, youtube_service
+from app.services import correction_service, sync_service, youtube_service
 
 router = APIRouter(prefix="/api/sync", tags=["sync"])
 
@@ -61,6 +61,7 @@ async def preview(
     except youtube_service.VideoNotFoundError:
         raise HTTPException(status_code=404, detail="No encontramos ese video en YouTube.")
 
+    correction_service.apply_to_matches(db, user_id, [result])
     sync = sync_service.create_pending_sync(db, user_id, result["video"], result["candidates"])
     return SyncPreviewResponse(sync_id=sync.id, video=result["video"], candidates=result["candidates"])
 
@@ -80,6 +81,7 @@ async def confirm(
         "name": body.track_name,
         "artists": body.track_artists,
         "confidence": body.confidence,
+        "album_image": body.track_album_image,
     }
     with _confirming(sync_id):
         return await sync_service.confirm_sync(db, sync, access_token, track, body.playlist_id, body.playlist_name)
@@ -108,6 +110,7 @@ async def preview_playlist(
     finally:
         sync_service.playlist_progress.pop(user_id, None)
 
+    correction_service.apply_to_matches(db, user_id, result["items"])
     sync, item_ids = sync_service.create_pending_playlist_sync(db, user_id, result["title"], result["items"])
     return PlaylistPreviewResponse(
         sync_id=sync.id,
@@ -146,7 +149,9 @@ async def confirm_playlist(
 
 @router.get("/{sync_id}/review", response_model=SyncReviewResponse)
 def review(sync_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
-    return sync_service.get_review(_get_pending_sync(db, sync_id, user_id))
+    sync = _get_pending_sync(db, sync_id, user_id)
+    correction_service.apply_to_items(db, user_id, sync.items)
+    return sync_service.get_review(sync)
 
 
 @router.post("/{sync_id}/rematch", response_model=SyncReviewResponse)
@@ -158,6 +163,7 @@ async def rematch(
 ):
     sync = _get_pending_sync(db, sync_id, user_id)
     await sync_service.search_missing_candidates(db, sync, access_token)
+    correction_service.apply_to_items(db, user_id, sync.items)
     return sync_service.get_review(sync)
 
 

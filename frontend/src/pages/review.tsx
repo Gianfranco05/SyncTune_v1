@@ -6,6 +6,12 @@ import type { PlaylistPreviewItem, SpotifyTrackCandidate, Sync } from '../types'
 import ManualSearch from './ManualSearch'
 import type { Destination, Selections } from './reviewActions'
 
+const REMEMBERED_LABEL = 'Elegida por vos antes'
+
+function RememberedBadge() {
+  return <span className="badge badge-alta">{REMEMBERED_LABEL}</span>
+}
+
 export function SongResult({ sync }: { sync: Sync }) {
   const item = sync.items[0]
   if (!item) return null
@@ -95,6 +101,8 @@ export function SongReview({
   // Tracks picked by hand via "Buscar manualmente", listed next to the automatic candidates.
   const [manualCandidates, setManualCandidates] = useState<SpotifyTrackCandidate[]>([])
   const [showManual, setShowManual] = useState(false)
+  // Simple mode offers no choice, except to correct an earlier one.
+  const canSearch = !isSimple || candidates.length === 0 || Boolean(candidates[0].remembered)
 
   return (
     <>
@@ -112,6 +120,7 @@ export function SongReview({
               <div className="candidate-name">{selected.name}</div>
               <div className="candidate-artists">{selected.artists}</div>
             </div>
+            {selected.remembered && <RememberedBadge />}
           </div>
         )
       ) : (
@@ -127,18 +136,22 @@ export function SongReview({
                 <div className="candidate-name">{candidate.name}</div>
                 <div className="candidate-artists">{candidate.artists}</div>
               </div>
-              <span
-                className={`badge badge-${candidate.confidence_level}`}
-                title={CONFIDENCE_LABEL[candidate.confidence_level]}
-              >
-                {candidate.manual ? 'manual' : `${candidate.confidence.toFixed(0)}%`}
-              </span>
+              {candidate.remembered ? (
+                <RememberedBadge />
+              ) : (
+                <span
+                  className={`badge badge-${candidate.confidence_level}`}
+                  title={CONFIDENCE_LABEL[candidate.confidence_level]}
+                >
+                  {candidate.manual ? 'manual' : `${candidate.confidence.toFixed(0)}%`}
+                </span>
+              )}
             </li>
           ))}
         </ul>
       )}
 
-      {(!isSimple || candidates.length === 0) && (
+      {canSearch && (
         <div className="manual-search-toggle">
           <button className="link-button" onClick={() => setShowManual((v) => !v)}>
             Buscar manualmente
@@ -213,7 +226,7 @@ export function PlaylistRows({ items, selections, onSelect, isSimple }: Playlist
       {items.map((item) => {
         const chosen = selections[item.item_id]
         const options = [...item.candidates, ...(manualCandidates[item.item_id] ?? [])]
-        const canSearch = !isSimple || item.candidates.length === 0
+        const canSearch = !isSimple || item.candidates.length === 0 || item.candidates[0].remembered
         return (
           <li key={item.item_id} className="playlist-row">
             <div className="playlist-row-source">{item.video.title}</div>
@@ -229,13 +242,20 @@ export function PlaylistRows({ items, selections, onSelect, isSimple }: Playlist
                 {options.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} — {c.artists}
-                    {c.manual ? ' (manual)' : ` (${c.confidence.toFixed(0)}%)`}
+                    {c.remembered
+                      ? ` (${REMEMBERED_LABEL.toLowerCase()})`
+                      : c.manual
+                        ? ' (manual)'
+                        : ` (${c.confidence.toFixed(0)}%)`}
                   </option>
                 ))}
               </select>
             )}
+            {isSimple && chosen?.remembered && <RememberedBadge />}
             {!isSimple &&
-              (chosen ? (
+              (chosen?.remembered ? (
+                <RememberedBadge />
+              ) : chosen ? (
                 chosen.manual ? (
                   <span className="badge">manual</span>
                 ) : (

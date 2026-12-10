@@ -13,16 +13,19 @@ export interface Target {
 
 // Worth a human look: nothing found, or the best match isn't a confident one.
 export function isDoubtful(item: PlaylistPreviewItem): boolean {
-  return item.candidates[0]?.confidence_level !== 'alta'
+  // A remembered track was already looked at by the user.
+  const top = item.candidates[0]
+  return !top?.remembered && top?.confidence_level !== 'alta'
 }
 
 export function topPicks(items: PlaylistPreviewItem[]): Selections {
   return Object.fromEntries(items.map((item) => [item.item_id, item.candidates[0] ?? null]))
 }
 
-// A hand-picked track has no real match score to record.
+// A hand-picked track, or a remembered one the search did not find, has no
+// real match score to record.
 function matchScore(candidate: SpotifyTrackCandidate): number | null {
-  return candidate.manual ? null : candidate.confidence
+  return candidate.manual || (candidate.remembered && !candidate.confidence) ? null : candidate.confidence
 }
 
 export function confirmSong(syncId: number, candidate: SpotifyTrackCandidate, target: Target): Promise<Sync> {
@@ -32,6 +35,7 @@ export function confirmSong(syncId: number, candidate: SpotifyTrackCandidate, ta
     track_name: candidate.name,
     track_artists: candidate.artists,
     confidence: matchScore(candidate),
+    track_album_image: candidate.album_image,
     playlist_id: target.id,
     playlist_name: target.name,
   })
@@ -55,6 +59,7 @@ export function confirmBatch(
         track_name: chosen?.name ?? null,
         track_artists: chosen?.artists ?? null,
         confidence: chosen ? matchScore(chosen) : null,
+        track_album_image: chosen?.album_image ?? null,
         skip: !chosen,
       }
     }),

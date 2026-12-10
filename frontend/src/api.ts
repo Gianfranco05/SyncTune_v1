@@ -97,6 +97,7 @@ export interface ConfirmSyncBody {
   track_name: string
   track_artists: string
   confidence: number | null
+  track_album_image: string | null
   playlist_id: string
   playlist_name: string
 }

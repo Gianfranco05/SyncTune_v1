@@ -18,6 +18,8 @@ class SpotifyTrackCandidate(BaseModel):
     duration_ms: int
     confidence: float
     confidence_level: str
+    # The user chose this track for this video before.
+    remembered: bool = False
 
 
 class Playlist(BaseModel):
