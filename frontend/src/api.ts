@@ -1,5 +1,8 @@
 import type {
+  ConfirmedGroup,
   DashboardResponse,
+  DuplicatesResponse,
+  RemoveDuplicatesResult,
   MergeConfirmResponse,
   MergePreviewResponse,
   Playlist,
@@ -175,6 +178,17 @@ export function comparePlaylists(playlistAId: string, playlistBId: string): Prom
 
 export function getPlaylistHealth(playlistId: string): Promise<PlaylistHealthResponse> {
   return request(`/api/playlists/${playlistId}/health`)
+}
+
+export function getDuplicates(playlistId: string): Promise<DuplicatesResponse> {
+  return request(`/api/playlists/${playlistId}/duplicates`)
+}
+
+export function removeDuplicates(playlistId: string, groups: ConfirmedGroup[]): Promise<RemoveDuplicatesResult> {
+  return request(`/api/playlists/${playlistId}/duplicates/remove`, {
+    method: 'POST',
+    body: JSON.stringify({ groups }),
+  })
 }
 
 export function mergePreview(sourcePlaylistIds: string[], dedupe: boolean): Promise<MergePreviewResponse> {

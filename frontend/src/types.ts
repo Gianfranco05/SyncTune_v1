@@ -207,6 +207,36 @@ export interface PlaylistHealthResponse {
   duplicate_track_count: number
 }
 
+export interface DuplicateVersion extends PlaylistTrack {
+  copies: number
+}
+
+export interface RemovableGroup {
+  versions: DuplicateVersion[]
+  // Same title, artists and length: safe to preselect keeping just one.
+  same_recording: boolean
+}
+
+export interface DuplicatesResponse {
+  playlist_name: string
+  // False for playlists the user does not own.
+  can_modify: boolean
+  groups: RemovableGroup[]
+}
+
+export interface ConfirmedGroup {
+  versions: { uri: string; copies: number; keep: boolean }[]
+}
+
+export interface RemoveDuplicatesResult {
+  playlist_name: string
+  removed_count: number
+  // Removed and could not be added back.
+  needs_readd: PlaylistTrack[]
+  skipped: { name: string; reason: string }[]
+  stopped: boolean
+}
+
 export interface MergePreviewResponse {
   tracks_to_add: number
   duplicates_removed: number

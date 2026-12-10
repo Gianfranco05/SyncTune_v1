@@ -249,6 +249,27 @@ async def get_playlist(access_token: str, playlist_id: str) -> dict:
         raise ExternalResponseError(f"Unexpected Spotify playlist shape: {e!r}") from e
 
 
+async def get_playlist_owner_id(access_token: str, playlist_id: str) -> str:
+    async with httpx.AsyncClient() as client:
+        response = await _send(
+            client,
+            "GET",
+            f"{API_BASE}/playlists/{playlist_id}",
+            params={"fields": "owner(id)"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+    response.raise_for_status()
+    try:
+        return response.json()["owner"]["id"]
+    except (KeyError, TypeError) as e:
+        raise ExternalResponseError(f"Unexpected Spotify playlist owner shape: {e!r}") from e
+
+
+def parse_track(track: dict) -> dict:
+    """Track details from the raw track of a `get_playlist_entries` entry."""
+    return _parse_track(track)
+
+
 async def get_playlist_tracks(access_token: str, playlist_id: str) -> list[dict]:
     """Full track details for every item in a playlist — spec §15-19:
     playlist comparator, duplicate detection, merge."""
@@ -282,26 +303,50 @@ async def add_track_to_playlist(access_token: str, playlist_id: str, track_uri: 
     await add_tracks_to_playlist(access_token, playlist_id, [track_uri])
 
 
+async def insert_track_in_playlist(
+    access_token: str, playlist_id: str, track_uri: str, position: int | None
+) -> None:
+    """Adds one track at a zero-based position, or at the end if None."""
+    body: dict = {"uris": [track_uri]}
+    if position is not None:
+        body["position"] = position
+    async with httpx.AsyncClient() as client:
+        response = await _send(
+            client,
+            "POST",
+            f"{API_BASE}/playlists/{playlist_id}/items",
+            json=body,
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+    response.raise_for_status()
+
+
 async def get_playlist_entries(access_token: str, playlist_id: str) -> list[dict]:
-    """One `{"uri", "added_at"}` per occurrence of a track in the playlist.
+    """One `{"uri", "added_at", "position", "track"}` per occurrence of a
+    track in the playlist.
 
     `uri` is the one the playlist actually holds: when Spotify relinks a
     track for the user's market, the original is under `linked_from`.
+    `position` counts every item, including the skipped ones (local files,
+    episodes, removed tracks). `track` is the raw track object.
     """
-    fields = "items(added_at,track(id,uri,type,linked_from(uri)),item(id,uri,type,linked_from(uri))),next"
+    track_fields = (
+        "(id,uri,type,is_playable,name,duration_ms,artists(name),album(name,images),external_urls,linked_from(uri))"
+    )
+    fields = f"items(added_at,track{track_fields},item{track_fields}),next"
     async with httpx.AsyncClient() as client:
         entries = await _get_all_items(
             client, f"{API_BASE}/playlists/{playlist_id}/items", {"fields": fields, "limit": 100}, access_token
         )
     result = []
-    for entry in entries:
+    for position, entry in enumerate(entries):
         t = _entry_track(entry)
         if t is None:
             continue
         uri = (t.get("linked_from") or {}).get("uri") or t.get("uri")
         if not uri:
             raise ExternalResponseError("Unexpected playlist entry shape: track without 'uri'")
-        result.append({"uri": uri, "added_at": entry.get("added_at")})
+        result.append({"uri": uri, "added_at": entry.get("added_at"), "position": position, "track": t})
     return result
 
 

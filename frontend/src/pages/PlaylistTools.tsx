@@ -7,6 +7,7 @@ import {
   mergePreview,
 } from '../api'
 import { friendlyError } from '../format'
+import RemoveDuplicates from './RemoveDuplicates'
 import type {
   MergeConfirmResponse,
   MergePreviewResponse,
@@ -108,6 +109,8 @@ function ComparePanel({ playlists }: { playlists: Playlist[] }) {
 function HealthPanel({ playlists }: { playlists: Playlist[] }) {
   const [playlistId, setPlaylistId] = useState('')
   const [result, setResult] = useState<PlaylistHealthResponse | null>(null)
+  // The playlist `result` is about; the picker may have moved on.
+  const [analyzedId, setAnalyzedId] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -118,6 +121,7 @@ function HealthPanel({ playlists }: { playlists: Playlist[] }) {
     setResult(null)
     try {
       setResult(await getPlaylistHealth(playlistId))
+      setAnalyzedId(playlistId)
     } catch (e) {
       setError(friendlyError(e))
     } finally {
@@ -162,6 +166,7 @@ function HealthPanel({ playlists }: { playlists: Playlist[] }) {
               ))}
             </ul>
           )}
+          {result.duplicate_groups.length > 0 && <RemoveDuplicates key={analyzedId} playlistId={analyzedId} />}
         </div>
       )}
     </div>
