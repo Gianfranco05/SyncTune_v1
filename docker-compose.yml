@@ -9,7 +9,8 @@ services:
       # Host port 5434, not 5432 (native PostgreSQL service already bound
       # there) and not 5433 (taken by an unrelated project's Docker
       # container on this machine, `facetrack-postgres`).
-      - "5434:5432"
+      # Solo desde esta PC: sin 127.0.0.1 queda abierta a toda la red local.
+      - "127.0.0.1:5434:5432"
     volumes:
       - synctune_postgres_data:/var/lib/postgresql/data
     healthcheck:

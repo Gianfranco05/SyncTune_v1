@@ -8,7 +8,11 @@ canciones y playlists entre ambos servicios.
 punta, con preview, nivel de confianza, detección de duplicados,
 confirmación explícita e historial. Además: conexión con YouTube vía OAuth
 de Google, un Centro de Conexiones, un Dashboard con estadísticas reales, y
-herramientas de playlist (comparar, detectar duplicados, fusionar). Tema
+herramientas de playlist (comparar, detectar y quitar duplicados, fusionar).
+También podés retomar o descartar una revisión pendiente, deshacer una
+importación y traer solo las canciones nuevas de una playlist ya importada.
+La app recuerda las versiones que elegís a mano y reintenta sola cuando
+Spotify limita las solicitudes. Tema
 claro/oscuro/sistema y command palette (Ctrl+K). Ver
 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) y
 [docs/EVOLUTION_PLAN.md](docs/EVOLUTION_PLAN.md) para el detalle fase por
@@ -206,6 +210,16 @@ Google, lee incluso playlists privadas):
    duplicados contra la playlist destino se detectan y no se repiten.
 5. Igual que con una canción, la operación queda en `/history`.
 
+**Después de importar**:
+- **Retomar**: una revisión sin confirmar se reabre o descarta desde `/history`.
+- **Deshacer**: saca de la playlist solo lo que agregó esa importación, con
+  confirmación previa.
+- **Novedades** (`/links`): al confirmar una playlist queda vinculada con su
+  destino; "Buscar novedades" analiza solo las canciones que no se
+  procesaron antes. Las que ignoraste no vuelven a aparecer.
+- **Duplicados** (`/playlists`): elegís qué versión conservar. Conviene
+  probarlo primero en una playlist de prueba.
+
 **Otras secciones**: `/dashboard` (estadísticas reales + actividad
 reciente), `/connections` (conectar/desconectar Spotify y YouTube, nunca
 tokens), `/playlists` (comparar dos playlists, detectar duplicados dentro
@@ -236,6 +250,17 @@ secciones; el ícono de tema en el header cicla Sistema → Claro → Oscuro.
 | POST | `/api/sync/{id}/playlist/confirm` | Confirma las selecciones del lote + playlist, con detección de duplicados |
 | GET | `/api/sync/history` | Historial de sincronizaciones del usuario |
 | GET | `/api/sync/{id}` | Detalle de una sincronización |
+| GET | `/api/sync/playlist/progress` | Avance del análisis de una playlist |
+| GET | `/api/sync/{id}/review` | Reabre una revisión pendiente |
+| POST | `/api/sync/{id}/rematch` | Vuelve a buscar candidatos de una revisión antigua |
+| POST | `/api/sync/{id}/discard` | Descarta una revisión pendiente |
+| GET / POST | `/api/sync/{id}/undo` | Vista previa y ejecución de deshacer una importación |
+| GET | `/api/playlists/{id}/duplicates` | Grupos de duplicados para elegir qué quitar |
+| POST | `/api/playlists/{id}/duplicates/remove` | Quita los duplicados confirmados |
+| GET | `/api/links` | Playlists vinculadas |
+| POST | `/api/links/{id}/check` | Analiza solo las canciones nuevas |
+| DELETE | `/api/links/{id}` | Quita el vínculo (no toca Spotify) |
+| GET | `/api/youtube/playlists` | Playlists de YouTube del usuario |
 | GET | `/api/dashboard` | Estadísticas + actividad reciente |
 | GET | `/api/playlists/compare` | Compara dos playlists de Spotify (coinciden/solo en A/solo en B) |
 | GET | `/api/playlists/{id}/health` | Detecta duplicados dentro de una playlist |
