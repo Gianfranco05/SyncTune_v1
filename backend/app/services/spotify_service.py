@@ -7,14 +7,19 @@ creation moved from `/users/{user_id}/playlists` to `/me/playlists`.
 
 Response parsing is defensive on purpose: a 2xx with an unexpected shape
 raises ExternalResponseError (a friendly 502) instead of a bare KeyError.
+
+Every Web API call goes through `_send`, which handles rate limiting (429).
+The token endpoints are deliberately left out of it.
 """
 
+import asyncio
 from urllib.parse import urlencode
 
 import httpx
 
 from app.core.config import settings
-from app.core.errors import ExternalResponseError
+from app.core.errors import ExternalResponseError, SpotifyRateLimitError
+from app.core.logging import logger
 
 AUTH_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
@@ -29,6 +34,42 @@ _MAX_SEARCH_LIMIT = 10
 # Hard stop for "follow `next` until done" loops, so a misbehaving API can
 # never spin us forever (100 pages x 50-100 items is far past any real use).
 _MAX_PAGES = 100
+
+# Rate limiting: how many times one call is sent in total, and the longest
+# single wait we accept. A bigger Retry-After fails right away instead of
+# holding the request open.
+_MAX_ATTEMPTS = 3
+_MAX_RETRY_WAIT_SECONDS = 10
+_DEFAULT_RETRY_WAIT_SECONDS = 1
+
+_sleep = asyncio.sleep  # module-level so tests can replace it
+
+
+def _retry_after_seconds(response: httpx.Response) -> float | None:
+    """The Retry-After header in seconds (the form Spotify sends), or None
+    if it's missing or not a plain number."""
+    value = response.headers.get("Retry-After", "").strip()
+    return float(value) if value.isascii() and value.isdigit() else None
+
+
+async def _send(client: httpx.AsyncClient, method: str, url: str, **kwargs) -> httpx.Response:
+    """Sends a Web API request, waiting and resending on 429.
+
+    Only 429 is retried: Spotify rejected the request without acting on it,
+    so resending is safe even for writes. Any other response is returned
+    as-is (the caller raises for status), and network errors propagate.
+    """
+    for attempt in range(1, _MAX_ATTEMPTS + 1):
+        response = await client.request(method, url, **kwargs)
+        if response.status_code != 429:
+            return response
+        retry_after = _retry_after_seconds(response)
+        wait = _DEFAULT_RETRY_WAIT_SECONDS if retry_after is None else retry_after
+        if attempt == _MAX_ATTEMPTS or wait > _MAX_RETRY_WAIT_SECONDS:
+            break
+        logger.warning("spotify_rate_limited", extra={"attempt": attempt, "wait_seconds": wait})
+        await _sleep(wait)
+    raise SpotifyRateLimitError(response, retry_after)
 
 
 def build_auth_url(state: str) -> str:
@@ -115,7 +156,7 @@ async def _get_all_items(client: httpx.AsyncClient, url: str, params: dict, acce
     for _ in range(_MAX_PAGES):
         if not next_url:
             break
-        response = await client.get(next_url, params=next_params, headers=headers)
+        response = await _send(client, "GET", next_url, params=next_params, headers=headers)
         response.raise_for_status()
         data = response.json()
         page = data.get("items") if isinstance(data, dict) else None
@@ -129,7 +170,9 @@ async def _get_all_items(client: httpx.AsyncClient, url: str, params: dict, acce
 
 async def search_tracks(access_token: str, query: str, limit: int = 5) -> list[dict]:
     async with httpx.AsyncClient() as client:
-        response = await client.get(
+        response = await _send(
+            client,
+            "GET",
             f"{API_BASE}/search",
             params={"q": query, "type": "track", "limit": min(limit, _MAX_SEARCH_LIMIT)},
             headers={"Authorization": f"Bearer {access_token}"},
@@ -144,7 +187,9 @@ async def search_tracks(access_token: str, query: str, limit: int = 5) -> list[d
 
 async def get_current_user(access_token: str) -> dict:
     async with httpx.AsyncClient() as client:
-        response = await client.get(
+        response = await _send(
+            client,
+            "GET",
             f"{API_BASE}/me",
             headers={"Authorization": f"Bearer {access_token}"},
         )
@@ -171,7 +216,9 @@ async def get_user_playlists(access_token: str) -> list[dict]:
 
 async def create_playlist(access_token: str, name: str) -> dict:
     async with httpx.AsyncClient() as client:
-        response = await client.post(
+        response = await _send(
+            client,
+            "POST",
             f"{API_BASE}/me/playlists",
             json={"name": name, "public": False},
             headers={"Authorization": f"Bearer {access_token}"},
@@ -186,7 +233,9 @@ async def create_playlist(access_token: str, name: str) -> dict:
 
 async def get_playlist(access_token: str, playlist_id: str) -> dict:
     async with httpx.AsyncClient() as client:
-        response = await client.get(
+        response = await _send(
+            client,
+            "GET",
             f"{API_BASE}/playlists/{playlist_id}",
             params={"fields": "id,name"},
             headers={"Authorization": f"Bearer {access_token}"},
@@ -218,7 +267,9 @@ async def add_tracks_to_playlist(access_token: str, playlist_id: str, track_uris
     async with httpx.AsyncClient() as client:
         for i in range(0, len(track_uris), 100):
             batch = track_uris[i : i + 100]
-            response = await client.post(
+            response = await _send(
+                client,
+                "POST",
                 f"{API_BASE}/playlists/{playlist_id}/items",
                 json={"uris": batch},
                 headers={"Authorization": f"Bearer {access_token}"},

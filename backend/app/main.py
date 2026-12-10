@@ -1,3 +1,5 @@
+import math
+
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,7 +8,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.api import dashboard, playlists, spotify, sync, youtube
 from app.core.config import settings
-from app.core.errors import ExternalResponseError
+from app.core.errors import ExternalResponseError, SpotifyRateLimitError
 from app.core.logging import configure_logging, logger
 
 configure_logging()
@@ -46,6 +48,24 @@ async def external_api_error_handler(request: Request, exc: httpx.HTTPStatusErro
         detail = "Uno de los servicios externos (Spotify o YouTube) no respondió correctamente. Probá de nuevo."
     logger.warning("external_api_error", extra={"status": status, "path": request.url.path})
     return JSONResponse(status_code=502, content={"detail": detail})
+
+
+@app.exception_handler(SpotifyRateLimitError)
+async def spotify_rate_limit_handler(request: Request, exc: SpotifyRateLimitError) -> JSONResponse:
+    """Retries are exhausted (see spotify_service._send). Tells the user how
+    long to wait when Spotify said it will be more than a minute."""
+    wait = "Esperá un momento y probá de nuevo."
+    headers = {}
+    if exc.retry_after is not None and math.isfinite(exc.retry_after):
+        headers["Retry-After"] = str(math.ceil(exc.retry_after))
+        if exc.retry_after > 60:
+            wait = f"Probá de nuevo en unos {math.ceil(exc.retry_after / 60)} minutos."
+    logger.warning("spotify_rate_limit_exhausted", extra={"path": request.url.path})
+    return JSONResponse(
+        status_code=429,
+        content={"detail": f"Spotify está limitando las solicitudes por ahora. {wait}"},
+        headers=headers,
+    )
 
 
 @app.exception_handler(ExternalResponseError)
