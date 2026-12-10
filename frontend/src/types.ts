@@ -158,9 +158,32 @@ export interface PlaylistPreviewResponse {
   items: PlaylistPreviewItem[]
 }
 
+export interface PlaylistLink {
+  id: number
+  youtube_playlist_id: string
+  youtube_name: string
+  destination_playlist_id: string
+  destination_name: string
+  last_synced_at: string | null
+}
+
+export interface LinkCheck {
+  // The review to confirm; null when there was nothing new to analyze.
+  sync_id: number | null
+  new_count: number
+  remaining_count: number
+  pending_count: number
+  pending_sync_id: number | null
+  unavailable_count: number
+}
+
 export interface SyncReview {
   sync_id: number
   source_name: string
+  // Reviewed as a list even if it has a single song.
+  from_playlist: boolean
+  // Suggested destination (reviews from a linked playlist).
+  destination_playlist_id: string | null
   // Saved before candidates were stored: they must be searched again.
   needs_search: boolean
   items: PlaylistPreviewItem[]

@@ -5,6 +5,7 @@ import type { SpotifyMe } from './types'
 import Home from './pages/Home'
 import History from './pages/History'
 import ResumeReview from './pages/ResumeReview'
+import Links from './pages/Links'
 import Connections from './pages/Connections'
 import Dashboard from './pages/Dashboard'
 import PlaylistTools from './pages/PlaylistTools'
@@ -104,6 +105,7 @@ function App() {
     { id: 'playlist', label: 'Importar playlist', run: () => navigate('/') },
     { id: 'compare', label: 'Comparar playlists', run: () => navigate('/playlists') },
     { id: 'clean', label: 'Limpiar playlist (duplicados)', run: () => navigate('/playlists') },
+    { id: 'links', label: 'Buscar novedades de playlists vinculadas', run: () => navigate('/links') },
     { id: 'history', label: 'Ver historial', run: () => navigate('/history') },
     { id: 'connections', label: 'Conexiones', run: () => navigate('/connections') },
     { id: 'settings', label: 'Configuración', run: () => navigate('/settings') },
@@ -130,6 +132,9 @@ function App() {
               </NavLink>
               <NavLink to="/playlists" className="nav-link">
                 Playlists
+              </NavLink>
+              <NavLink to="/links" className="nav-link">
+                Novedades
               </NavLink>
               <NavLink to="/history" className="nav-link">
                 Historial
@@ -171,6 +176,7 @@ function App() {
         <Route path="/" element={<Home me={me} />} />
         <Route path="/dashboard" element={me.authenticated ? <Dashboard /> : <Home me={me} />} />
         <Route path="/playlists" element={me.authenticated ? <PlaylistTools /> : <Home me={me} />} />
+        <Route path="/links" element={me.authenticated ? <Links /> : <Home me={me} />} />
         <Route path="/history" element={me.authenticated ? <History /> : <Home me={me} />} />
         <Route path="/history/:syncId" element={me.authenticated ? <ResumeReview /> : <Home me={me} />} />
         <Route

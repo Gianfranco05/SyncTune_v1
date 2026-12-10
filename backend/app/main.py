@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import dashboard, playlists, spotify, sync, youtube
+from app.api import dashboard, links, playlists, spotify, sync, youtube
 from app.core.config import settings
 from app.core.errors import ExternalResponseError, SpotifyRateLimitError
 from app.core.logging import configure_logging, logger
@@ -29,6 +29,7 @@ app.include_router(youtube.router)
 app.include_router(sync.router)
 app.include_router(dashboard.router)
 app.include_router(playlists.router)
+app.include_router(links.router)
 
 
 @app.exception_handler(httpx.HTTPStatusError)

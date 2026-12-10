@@ -17,7 +17,13 @@ from sqlalchemy.orm import Session
 
 from app.core.logging import logger
 from app.models import Sync, SyncItem, SyncItemStatus, SyncStatus
-from app.services import correction_service, matching_service, spotify_service, youtube_service
+from app.services import (
+    correction_service,
+    link_service,
+    matching_service,
+    spotify_service,
+    youtube_service,
+)
 
 # Synchronous, request/response processing (no background jobs yet — that's
 # FASE 13). Each preview handles one BATCH of up to MAX_PLAYLIST_ITEMS
@@ -27,7 +33,7 @@ from app.services import correction_service, matching_service, spotify_service, 
 MAX_PLAYLIST_ITEMS = 50
 # Ceiling on how many playlist ids we page through on YouTube (1 quota unit
 # per 50) — far above any personal playlist, but bounded.
-_MAX_PLAYLIST_FETCH = 1000
+MAX_PLAYLIST_FETCH = 1000
 _PLAYLIST_MATCH_CONCURRENCY = 5
 
 # user_id -> (songs matched, songs in the batch) for the preview in flight.
@@ -94,6 +100,8 @@ def get_review(sync: Sync) -> dict:
     return {
         "sync_id": sync.id,
         "source_name": sync.source_name,
+        "from_playlist": sync.source_playlist_id is not None,
+        "destination_playlist_id": sync.destination_playlist_id,
         "needs_search": any(item.candidates is None for item in items),
         "items": [
             {
@@ -195,6 +203,7 @@ async def confirm_sync(
     sync.destination_playlist_id = playlist_id
     sync.status = SyncStatus.completed
     sync.completed_at = datetime.now(timezone.utc)
+    link_service.record_import(db, sync, playlist_id, playlist_name)
 
     db.commit()
     db.refresh(sync)
@@ -217,7 +226,7 @@ async def analyze_youtube_playlist(
     title = await youtube_service.fetch_playlist_title(playlist_id, youtube_token)
 
     all_video_ids = await youtube_service.fetch_playlist_video_ids(
-        playlist_id, youtube_token, max_items=_MAX_PLAYLIST_FETCH
+        playlist_id, youtube_token, max_items=MAX_PLAYLIST_FETCH
     )
     video_ids = all_video_ids[offset : offset + MAX_PLAYLIST_ITEMS]
     next_offset = offset + MAX_PLAYLIST_ITEMS
@@ -225,7 +234,22 @@ async def analyze_youtube_playlist(
         next_offset = None
 
     videos = await youtube_service.fetch_videos_bulk(video_ids)
+    items = await match_videos(spotify_token, videos, on_progress)
 
+    return {
+        "playlist_id": playlist_id,
+        "title": title,
+        "total_video_count": len(all_video_ids),
+        "offset": offset,
+        "next_offset": next_offset,
+        "items": items,
+    }
+
+
+async def match_videos(
+    spotify_token: str, videos: list[dict], on_progress: Callable[[int, int], None] | None = None
+) -> list[dict]:
+    """One `{"video", "candidates"}` per video of a playlist batch."""
     semaphore = asyncio.Semaphore(_PLAYLIST_MATCH_CONCURRENCY)
 
     done = 0
@@ -241,26 +265,26 @@ async def analyze_youtube_playlist(
             on_progress(done, len(videos))
         return {"video": video, "candidates": candidates}
 
-    items = list(await asyncio.gather(*(_match_one(v) for v in videos)))
-
-    return {
-        "playlist_id": playlist_id,
-        "title": title,
-        "total_video_count": len(all_video_ids),
-        "offset": offset,
-        "next_offset": next_offset,
-        "items": items,
-    }
+    return list(await asyncio.gather(*(_match_one(v) for v in videos)))
 
 
 def create_pending_playlist_sync(
-    db: Session, user_id: int, playlist_title: str, items: list[dict]
+    db: Session,
+    user_id: int,
+    playlist_title: str,
+    items: list[dict],
+    source_playlist_id: str | None = None,
+    destination_playlist_id: str | None = None,
 ) -> tuple[Sync, list[int]]:
+    """`destination_playlist_id` is only the suggested one, for a review that
+    comes from a linked playlist; confirming sets the real one."""
     sync = Sync(
         user_id=user_id,
         source="youtube",
         destination="spotify",
         source_name=playlist_title,
+        source_playlist_id=source_playlist_id,
+        destination_playlist_id=destination_playlist_id,
         status=SyncStatus.review,
     )
     db.add(sync)
@@ -342,6 +366,7 @@ async def confirm_playlist_sync(
     sync.destination_playlist_id = playlist_id
     sync.status = SyncStatus.completed
     sync.completed_at = datetime.now(timezone.utc)
+    link_service.record_import(db, sync, playlist_id, playlist_name)
 
     db.commit()
     db.refresh(sync)

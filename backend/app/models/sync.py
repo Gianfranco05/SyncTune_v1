@@ -28,6 +28,8 @@ class Sync(Base):
     source: Mapped[str] = mapped_column(String(50))
     destination: Mapped[str] = mapped_column(String(50))
     source_name: Mapped[str] = mapped_column(String(500))
+    # The YouTube playlist the songs came from; NULL for single videos.
+    source_playlist_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     destination_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # NULL on imports confirmed before it was stored: those can't be undone.
     destination_playlist_id: Mapped[str | None] = mapped_column(String(255), nullable=True)

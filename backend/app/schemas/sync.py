@@ -114,6 +114,10 @@ class PlaylistPreviewResponse(BaseModel):
 class SyncReviewResponse(BaseModel):
     sync_id: int
     source_name: str
+    # Reviewed as a list even if it has a single song.
+    from_playlist: bool
+    # Suggested destination (reviews from a linked playlist).
+    destination_playlist_id: str | None
     # Saved before candidates were stored: they must be searched again.
     needs_search: bool
     items: list[PlaylistPreviewItem]

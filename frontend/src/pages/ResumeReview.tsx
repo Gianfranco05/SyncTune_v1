@@ -42,6 +42,13 @@ export default function ResumeReview() {
       .catch((e) => setError(friendlyError(e)))
   }, [syncId])
 
+  // Preselects the linked destination, only if it is still among the playlists.
+  const suggestedId = review?.destination_playlist_id
+  const { playlists, setSelectedId } = destination
+  useEffect(() => {
+    if (suggestedId && playlists.some((p) => p.id === suggestedId)) setSelectedId((current) => current || suggestedId)
+  }, [suggestedId, playlists, setSelectedId])
+
   async function run(action: () => Promise<void>) {
     setLoading(true)
     setError(null)
@@ -93,7 +100,7 @@ export default function ResumeReview() {
   }
 
   const items = review.items
-  const isSong = items.length === 1
+  const isSong = !review.from_playlist && items.length === 1
 
   if (result) {
     return isSong ? <SongResult sync={result} /> : <PlaylistResult results={[result]} />

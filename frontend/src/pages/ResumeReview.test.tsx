@@ -50,7 +50,15 @@ function item(id: number, candidates = [candidate]) {
 }
 
 function review(overrides: Partial<SyncReview> = {}): SyncReview {
-  return { sync_id: 7, source_name: 'Gym Mix', needs_search: false, items: [item(1)], ...overrides }
+  return {
+    sync_id: 7,
+    source_name: 'Gym Mix',
+    from_playlist: false,
+    destination_playlist_id: null,
+    needs_search: false,
+    items: [item(1)],
+    ...overrides,
+  }
 }
 
 const pending: Sync = {
@@ -143,6 +151,20 @@ describe('resuming a pending review', () => {
       { item_id: 1, track_id: 't1', skip: false },
       { item_id: 2, track_id: null, skip: true },
     ])
+  })
+
+  it('reviews a linked playlist song as a list, with its destination preselected', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getSyncReview).mockResolvedValue(
+      review({ from_playlist: true, destination_playlist_id: 'p1', items: [item(1, [])] }),
+    )
+    renderAt('/history/7')
+
+    await screen.findByRole('option', { name: 'Gym' })
+    await waitFor(() => expect(screen.getByLabelText(/playlist destino/i)).toHaveValue('p1'))
+    await user.click(screen.getByRole('button', { name: /confirmar cambios/i }))
+
+    expect(vi.mocked(confirmPlaylist).mock.calls[0][1].selections).toMatchObject([{ item_id: 1, skip: true }])
   })
 
   it('searches again for a review saved without candidates', async () => {

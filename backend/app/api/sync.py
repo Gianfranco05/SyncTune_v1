@@ -151,7 +151,9 @@ async def preview_playlist(
         sync_service.playlist_progress.pop(user_id, None)
 
     correction_service.apply_to_matches(db, user_id, result["items"])
-    sync, item_ids = sync_service.create_pending_playlist_sync(db, user_id, result["title"], result["items"])
+    sync, item_ids = sync_service.create_pending_playlist_sync(
+        db, user_id, result["title"], result["items"], source_playlist_id=result["playlist_id"]
+    )
     return PlaylistPreviewResponse(
         sync_id=sync.id,
         playlist_title=result["title"],

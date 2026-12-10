@@ -56,7 +56,7 @@ def fake_externals(monkeypatch):
 
     async def analyze_playlist(*args, **kwargs):
         items = [{"video": _video(n), "candidates": [_candidate("t1"), _candidate("t2", 60.0)]} for n in (0, 1)]
-        return {"title": "Mix", "total_video_count": 2, "offset": 0, "next_offset": None, "items": items}
+        return {"playlist_id": "PL1", "title": "Mix", "total_video_count": 2, "offset": 0, "next_offset": None, "items": items}
 
     async def no_tracks(*args):
         return set()

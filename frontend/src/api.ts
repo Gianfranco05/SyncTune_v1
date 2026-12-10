@@ -2,6 +2,8 @@ import type {
   ConfirmedGroup,
   DashboardResponse,
   DuplicatesResponse,
+  LinkCheck,
+  PlaylistLink,
   RemoveDuplicatesResult,
   MergeConfirmResponse,
   MergePreviewResponse,
@@ -140,6 +142,18 @@ export function getUndoPreview(syncId: number): Promise<UndoPreview> {
 
 export function undoSync(syncId: number, itemIds: number[]): Promise<UndoResult> {
   return request(`/api/sync/${syncId}/undo`, { method: 'POST', body: JSON.stringify({ item_ids: itemIds }) })
+}
+
+export function getPlaylistLinks(): Promise<PlaylistLink[]> {
+  return request('/api/links')
+}
+
+export function checkPlaylistLink(linkId: number): Promise<LinkCheck> {
+  return request(`/api/links/${linkId}/check`, { method: 'POST' })
+}
+
+export function removePlaylistLink(linkId: number): Promise<{ ok: boolean }> {
+  return request(`/api/links/${linkId}`, { method: 'DELETE' })
 }
 
 export function getDashboard(): Promise<DashboardResponse> {
