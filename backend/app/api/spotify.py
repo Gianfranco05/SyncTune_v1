@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.crypto import encrypt
 from app.core.database import get_db
+from app.core.errors import oauth_error_code
+from app.core.logging import logger
 from app.core.security import get_valid_access_token
 from app.models import Connection, Provider, User
 from app.schemas.playlist import PlaylistTrack
@@ -40,7 +42,7 @@ async def callback(
     error: str | None = None,
 ):
     if error:
-        return RedirectResponse(f"{settings.frontend_origin}/?spotify_error={error}")
+        return RedirectResponse(f"{settings.frontend_origin}/?spotify_error={oauth_error_code(error)}")
 
     expected_state = request.session.get("oauth_state")
     if not code or not state or state != expected_state:
@@ -51,6 +53,12 @@ async def callback(
         profile = await spotify_service.get_current_user(tokens["access_token"])
     except httpx.HTTPStatusError:
         return RedirectResponse(f"{settings.frontend_origin}/?spotify_error=oauth_failed")
+
+    allowed = settings.allowed_spotify_id_set
+    if allowed and profile["id"] not in allowed:
+        logger.warning("login_not_allowed")
+        return RedirectResponse(f"{settings.frontend_origin}/?spotify_error=not_allowed")
+
     expires_at = datetime.now(timezone.utc) + timedelta(seconds=tokens["expires_in"])
 
     connection = db.scalar(

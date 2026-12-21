@@ -1,3 +1,4 @@
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +31,32 @@ class Settings(BaseSettings):
     google_client_id: str | None = None
     google_client_secret: str | None = None
     google_redirect_uri: str | None = None
+
+    # On when the app is reachable from the internet (docs/DEPLOY.md): the
+    # session cookie only travels over HTTPS, /docs is off and security
+    # headers are sent.
+    production: bool = False
+
+    # Comma-separated Spotify user ids allowed to log in. Empty: anyone
+    # Spotify lets through (its own allowlist, up to 5 users).
+    allowed_spotify_ids: str = ""
+
+    # Folder with the built frontend, to serve it from this same server.
+    # Unset in local development, where Vite serves it.
+    static_dir: str | None = None
+
+    @property
+    def allowed_spotify_id_set(self) -> set[str]:
+        return {i.strip() for i in self.allowed_spotify_ids.split(",") if i.strip()}
+
+    @model_validator(mode="after")
+    def _production_is_safe(self) -> "Settings":
+        if self.production:
+            if len(self.secret_key) < 32:
+                raise ValueError("SECRET_KEY debe tener al menos 32 caracteres en producción.")
+            if not self.frontend_origin.startswith("https://"):
+                raise ValueError("FRONTEND_ORIGIN debe empezar con https:// en producción.")
+        return self
 
 
 settings = Settings()
