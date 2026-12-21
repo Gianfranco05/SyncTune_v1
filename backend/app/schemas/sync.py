@@ -102,6 +102,32 @@ class PlaylistPreviewItem(BaseModel):
     candidates: list[SpotifyTrackCandidate]
 
 
+class Draft(BaseModel):
+    # None: the user chose to skip the song.
+    track: SpotifyTrackCandidate | None
+
+
+class DraftItem(Draft):
+    item_id: int
+
+
+class DraftRequest(BaseModel):
+    items: list[DraftItem]
+
+
+class ReviewItem(PlaylistPreviewItem):
+    # None: the user has not touched this song yet.
+    draft: Draft | None
+
+
+class NotFoundSong(BaseModel):
+    video_id: str
+    title: str
+    channel_title: str | None
+    source_name: str
+    created_at: datetime
+
+
 class PlaylistPreviewResponse(BaseModel):
     sync_id: int
     playlist_title: str
@@ -120,7 +146,7 @@ class SyncReviewResponse(BaseModel):
     destination_playlist_id: str | None
     # Saved before candidates were stored: they must be searched again.
     needs_search: bool
-    items: list[PlaylistPreviewItem]
+    items: list[ReviewItem]
 
 
 class PlaylistSelection(BaseModel):

@@ -13,6 +13,7 @@ import asyncio
 from collections.abc import Callable
 from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.logging import logger
@@ -113,6 +114,7 @@ def get_review(sync: Sync) -> dict:
                     "duration_ms": item.duration_ms,
                 },
                 "candidates": item.candidates or [],
+                "draft": item.draft,
             }
             for item in items
         ],
@@ -147,6 +149,47 @@ async def search_missing_candidates(db: Session, sync: Sync, access_token: str) 
         await asyncio.gather(*(_match_one(item) for item in missing))
     finally:
         db.commit()
+
+
+def save_draft(db: Session, sync: Sync, choices: dict[int, dict | None]) -> None:
+    """`choices` is {item id: chosen track, or None to skip the song}. Ids
+    that aren't in this sync are ignored."""
+    for item in sync.items:
+        if item.id in choices:
+            item.draft = {"track": choices[item.id]}
+    db.commit()
+
+
+def list_not_found(db: Session, user_id: int) -> list[dict]:
+    """Songs of confirmed imports for which the search found nothing, newest
+    first and once per video, leaving out those that got in some other time."""
+    rows = db.execute(
+        select(SyncItem, Sync)
+        .join(Sync, Sync.id == SyncItem.sync_id)
+        .where(Sync.user_id == user_id, Sync.status == SyncStatus.completed)
+        .order_by(Sync.created_at.desc(), SyncItem.id)
+    ).all()
+    seen = {
+        item.source_id
+        for item, _ in rows
+        if item.status in (SyncItemStatus.imported, SyncItemStatus.duplicate)
+    }
+    songs = []
+    for item, sync in rows:
+        # candidates NULL: too old to tell "nothing found" from "ignored".
+        if item.status != SyncItemStatus.skipped or item.candidates != [] or item.source_id in seen:
+            continue
+        seen.add(item.source_id)
+        songs.append(
+            {
+                "video_id": item.source_id,
+                "title": item.source_title,
+                "channel_title": item.channel_title,
+                "source_name": sync.source_name,
+                "created_at": sync.created_at,
+            }
+        )
+    return songs
 
 
 def discard_sync(db: Session, sync: Sync) -> Sync:

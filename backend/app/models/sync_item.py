@@ -40,6 +40,11 @@ class SyncItem(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     candidates: Mapped[list[dict] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
+    # What the user chose while reviewing, before confirming:
+    # {"track": <candidate>}, or {"track": None} to skip the song. NULL means
+    # untouched, so the first candidate is proposed.
+    draft: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+
     # When an undo took this imported song out of the playlist.
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
