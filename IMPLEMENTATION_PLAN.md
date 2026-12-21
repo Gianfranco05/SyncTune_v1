@@ -84,11 +84,14 @@ se necesite leer las playlists **privadas** del usuario de YouTube.
 | 9 | Frontend completo | ✅ Onboarding, sync (canción/playlist), historial, Centro de Conexiones, Dashboard, Playlists (comparar/salud/fusionar), tema claro/oscuro/sistema, command palette |
 | 10 | Historial + dashboard | ✅ Completa — `/history` y `/dashboard`, estadísticas 100% derivadas de agregados SQL (nada inventado) |
 | 11 | Comparación + duplicados + limpieza | ✅ Completa — comparador, "Playlist Health" (duplicados), fusionar con dedupe, `track_identity_service.py` |
-| 12 | UX avanzada | 🟡 Command palette (Ctrl+K) + tema claro/oscuro/sistema. Modo simple/avanzado y modo seguro/rápido NO implementados — necesitan una tabla `user_preferences` que todavía no se justifica sin usuarios reales pidiéndolo (Regla 75) |
-| 13 | Jobs + sync incremental | ⬜ Pospuesta deliberadamente — ver razones abajo |
-| 14 | Sync automática/bidireccional | ⬜ Pospuesta deliberadamente — depende de FASE 13 |
-| 15 | Testing completo | ✅ 76 tests: unit (matching, identidad de tracks, OAuth), integración contra Postgres real (dashboard, sync), y de API con `TestClient` (401 en todo endpoint protegido). Logging estructurado de eventos (`sync_started`, `sync_completed`, `token_refresh_failed`, spec §65), nunca con tokens. Frontend sigue sin tests automatizados |
-| 16 | Docker + deploy | ✅ `docker-compose.yml` levanta Postgres + backend + frontend (build verificado y probado end-to-end); `.github/workflows/ci.yml` listo para cuando haya un remoto de GitHub |
+| 12 | UX avanzada | ✅ Command palette (Ctrl+K), tema claro/oscuro/sistema, modo simple/avanzado y modo seguro/rápido (preferencias en el navegador, `/settings`) |
+| 13 | Jobs + sync incremental | 🟡 Sync incremental hecha, a mano, desde "Novedades" (`/links`). Jobs en background pospuestos |
+| 14 | Sync automática/bidireccional | ⬜ Pospuesta deliberadamente. El sentido Spotify → YouTube tiene diseño listo, sin código: `docs/SPOTIFY_TO_YOUTUBE.md` |
+| 15 | Testing completo | ✅ Backend: unit, integración contra Postgres real y API con `TestClient` (401 en todo endpoint protegido). Frontend: Vitest + Testing Library. Logging estructurado de eventos (spec §65), nunca con tokens |
+| 16 | Docker + deploy | ✅ `docker-compose.yml` para uso local; CI en GitHub Actions. Preparada para publicar en Render + Neon (`docs/DEPLOY.md`); la publicación en sí la hace el dueño |
+
+Tabla actualizada en diciembre de 2026. Las secciones que siguen son un
+registro histórico: cada una describe el proyecto en su fecha.
 
 ## Alcance de esta entrega (FASE 1 — Scaffold)
 
@@ -587,3 +590,58 @@ tokens de Google que vencen a los 7 días) no se puede resolver acá.
 Sigue sin verificarse contra la API real de Spotify: las hipótesis sobre
 forma de respuesta ahora fallan de manera controlada, pero la primera
 prueba con credenciales reales sigue siendo lo que las confirma.
+
+## Resumen de octubre a diciembre de 2026 (escrito el 2026-12-21)
+
+Lo construido desde la sección anterior. El detalle de cada punto está en el
+historial de Git.
+
+**Octubre**
+- Rediseño visual y listado de las playlists propias de YouTube como origen
+  (`GET /api/youtube/playlists`).
+
+**Principios de diciembre**
+- **Matching**: usa el artista de los canales "- Topic", entiende
+  colaboraciones y "(feat. X)", prueba también "Canción - Artista" y detecta
+  versiones por palabra completa.
+- **Playlists largas**: barra de avance, filtro de dudosas y análisis de
+  todas las tandas en una sola lista antes de confirmar.
+- **Límites de Spotify**: `spotify_service._send` espera y reintenta solo
+  ante un 429.
+- **Revisiones pendientes**: se retoman o descartan (`/history/:syncId`). Los
+  candidatos quedan guardados en `sync_items.candidates`.
+- **Correcciones recordadas**: una versión elegida a mano se ofrece primero la
+  próxima vez (`track_corrections`).
+- **Deshacer** una importación (`undo_service.py`): saca solo lo que esa
+  importación agregó y conserva lo que no puede distinguir con seguridad.
+- **Quitar duplicados** de una playlist (`dedupe_service.py`).
+- **Novedades** (`playlist_links`, `/links`): sync incremental iniciada a
+  mano. Qué videos ya se procesaron sale del historial, no de una tabla aparte.
+- Postgres de desarrollo accesible solo desde la propia PC.
+
+**21 de diciembre**
+- Página de inicio nueva para quien no inició sesión.
+- **Fallas visibles**: donde antes aparecía una lista vacía, ahora hay un
+  error con "Reintentar" (`ErrorNotice.tsx`).
+- **Conexión**: una caída momentánea de Spotify o Google responde 503 y ya no
+  dice que la conexión expiró. Solo un 400 o 401 al renovar el token pide
+  reconectar.
+- **Error de OAuth**: el valor de `?error=` del proveedor ya no se copia en la
+  redirección; se traduce a un código conocido.
+- **Borrador de la revisión** (`PUT /api/sync/{id}/draft`,
+  `sync_items.draft`): lo elegido se conserva al salir de la pantalla.
+- **"Buscar novedades en todas"**: secuencial, y se puede detener.
+- **Canciones sin coincidencia** (`/not-found`,
+  `GET /api/sync/not-found`), con descarga en CSV.
+- **Modo producción** (`PRODUCTION`, `ALLOWED_SPOTIFY_IDS`, `STATIC_DIR`,
+  `GET /api/health`) y publicación en Render + Neon: `docs/DEPLOY.md`. Una
+  sola imagen y un solo proceso, porque el avance y los bloqueos en curso
+  viven en memoria.
+
+**Cambio en la cuota de YouTube**: el costo de 100 unidades por `search.list`
+anotado en la FASE 0 ya no rige. Desde junio de 2026 tiene un cupo propio de
+100 llamadas por día. La app sigue sin usarlo.
+
+**Sigue pospuesto**: jobs en background, sincronización automática y
+bidireccional. El sentido Spotify → YouTube quedó diseñado, sin código, en
+`docs/SPOTIFY_TO_YOUTUBE.md`.

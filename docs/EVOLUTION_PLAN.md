@@ -286,3 +286,31 @@ FASE 9 → FASE 11 → FASE 12 → FASE 13 → FASE 14 → FASE 15 → FASE 16**
   sobreingeniería (Regla 75) y una decisión de producto tomada sin
   consultar. Detalle completo de la justificación en
   `IMPLEMENTATION_PLAN.md` ("Por qué NO se implementaron FASE 13 y FASE 14").
+
+## 11. Progreso (actualizado 2026-12-21)
+
+Reemplaza el estado de la sección 10, que queda como registro. El resumen de
+lo construido está en `IMPLEMENTATION_PLAN.md` ("Resumen de octubre a
+diciembre de 2026").
+
+| Tema de la spec | Estado |
+|---|---|
+| Correcciones recordadas (§11) | ✅ `track_corrections` |
+| Limpiar playlists (§18-19) | ✅ Elegir y quitar duplicados |
+| Modo simple/avanzado, seguro/rápido (§20-22) | ✅ `/settings`, preferencias en el navegador |
+| Deshacer (§27) | ✅ Con vista previa y confirmación |
+| Progreso (§28-30) | 🟡 Barra de avance; sin jobs en background |
+| Reintentos (§31-33) | ✅ Reintento central ante el 429 de Spotify; sin caché |
+| Sync incremental (§34-35) | ✅ A mano, desde "Novedades" (`/links`), de a una o todas |
+| Errores humanos (§47-49) | ✅ Error con "Reintentar" y reconexión solo cuando hace falta |
+| CI y publicación | ✅ CI activa en GitHub; preparada para Render + Neon (`docs/DEPLOY.md`) |
+
+**Siguen pospuestas**
+- **Jobs en background y sync automática**: la conexión con Google vence a
+  los 7 días en modo Testing, así que igual habría que reconectar a mano.
+- **Sync bidireccional**: falta definir qué hacer cuando una canción se borra
+  o cambia de un solo lado.
+- **Spotify → YouTube, en un solo sentido**: no necesita esa política. Tiene
+  diseño listo para implementar en `docs/SPOTIFY_TO_YOUTUBE.md`; espera la
+  aprobación del dueño porque cambia los permisos de Google.
+- **Music Inbox (§39) y feature flags (§70)**: sin un uso concreto.
