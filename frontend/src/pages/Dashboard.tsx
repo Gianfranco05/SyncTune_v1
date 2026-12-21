@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getDashboard } from '../api'
+import { ApiError, getDashboard } from '../api'
 import { formatDate, statusKey, statusLabel } from '../format'
 import type { DashboardResponse } from '../types'
+import ErrorNotice from './ErrorNotice'
 
 function StatTile({ label, value }: { label: string; value: string | number }) {
   return (
@@ -17,13 +18,20 @@ export default function Dashboard() {
   const [data, setData] = useState<DashboardResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const load = useCallback(() => {
     getDashboard()
       .then(setData)
-      .catch(() => setError('No pudimos cargar el dashboard.'))
+      .catch((e) => setError(e instanceof ApiError ? e.message : 'No pudimos cargar el dashboard.'))
   }, [])
 
-  if (error) return <p className="error">{error}</p>
+  useEffect(load, [load])
+
+  function retry() {
+    setError(null)
+    load()
+  }
+
+  if (error) return <ErrorNotice message={error} onRetry={retry} />
   if (data === null) return <p className="loading">Cargando...</p>
 
   const { stats, recent } = data

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { previewSync, spotifyLoginUrl } from '../api'
+import { previewSync } from '../api'
 import { friendlyError } from '../format'
 import { loadSettings, type SyncSettings } from '../settings'
 import type { Sync, SpotifyTrackCandidate, SyncPreviewResponse } from '../types'
-import { SongResult, SongReview } from './review'
-import { confirmSong, NO_DESTINATION_MESSAGE, useDestination } from './reviewActions'
+import ErrorNotice from './ErrorNotice'
+import { DraftNotice, SongResult, SongReview } from './review'
+import { confirmSong, NO_DESTINATION_MESSAGE, useDestination, useDraft } from './reviewActions'
 
 export default function SongImport() {
   const [settings] = useState<SyncSettings>(loadSettings)
@@ -12,6 +13,7 @@ export default function SongImport() {
   const [preview, setPreview] = useState<SyncPreviewResponse | null>(null)
   const [selectedCandidate, setSelectedCandidate] = useState<SpotifyTrackCandidate | null>(null)
   const destination = useDestination()
+  const draft = useDraft()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<Sync | null>(null)
@@ -90,16 +92,7 @@ export default function SongImport() {
         </button>
       </div>
 
-      {error && (
-        <p className="error">
-          {error}{' '}
-          {error.includes('Reconectá') && (
-            <a href={spotifyLoginUrl()} className="link-button">
-              Reconectar Spotify
-            </a>
-          )}
-        </p>
-      )}
+      {error && <ErrorNotice message={error} />}
 
       {result && <SongResult sync={result} />}
 
@@ -109,11 +102,16 @@ export default function SongImport() {
             Video: <strong>{preview.video.title}</strong> — {preview.video.channel_title}
           </p>
 
+          <DraftNotice failed={draft.failedSyncIds.includes(preview.sync_id)} />
+
           <SongReview
             key={preview.sync_id}
             candidates={preview.candidates}
             selected={selectedCandidate}
-            onSelect={setSelectedCandidate}
+            onSelect={(candidate) => {
+              setSelectedCandidate(candidate)
+              draft.save(preview.sync_id, null, candidate)
+            }}
             isSimple={isSimple}
             destination={destination}
             loading={loading}

@@ -1,9 +1,12 @@
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import History from './History'
 import type { Sync } from '../types'
 
-vi.mock('../api', () => ({
+vi.mock('../api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api')>()),
   getSyncHistory: vi.fn(),
 }))
 
@@ -38,7 +41,7 @@ describe('History', () => {
   it('shows an empty state with no syncs', async () => {
     vi.mocked(getSyncHistory).mockResolvedValue([])
 
-    render(<History />)
+    render(<History />, { wrapper: MemoryRouter })
 
     expect(await screen.findByText(/todavía no sincronizaste/i)).toBeInTheDocument()
   })
@@ -46,15 +49,26 @@ describe('History', () => {
   it('shows a friendly error if the history fails to load', async () => {
     vi.mocked(getSyncHistory).mockRejectedValue(new Error('network down'))
 
-    render(<History />)
+    render(<History />, { wrapper: MemoryRouter })
 
     expect(await screen.findByText(/no pudimos cargar el historial/i)).toBeInTheDocument()
+  })
+
+  it('retries after a failed load, and links to the songs without a match', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getSyncHistory).mockRejectedValueOnce(new Error('network down')).mockResolvedValue([makeSync()])
+
+    render(<History />, { wrapper: MemoryRouter })
+    await user.click(await screen.findByRole('button', { name: 'Reintentar' }))
+
+    expect(await screen.findByRole('link', { name: /sin coincidencia/i })).toHaveAttribute('href', '/not-found')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('shows per-track detail for a single-song sync', async () => {
     vi.mocked(getSyncHistory).mockResolvedValue([makeSync()])
 
-    render(<History />)
+    render(<History />, { wrapper: MemoryRouter })
 
     await waitFor(() => expect(screen.getByText('Blinding Lights')).toBeInTheDocument())
     expect(screen.getByText(/The Weeknd/)).toBeInTheDocument()
@@ -74,7 +88,7 @@ describe('History', () => {
     })
     vi.mocked(getSyncHistory).mockResolvedValue([playlistSync])
 
-    render(<History />)
+    render(<History />, { wrapper: MemoryRouter })
 
     expect(await screen.findByText(/3 canciones — 1 agregadas, 1 ya existían, 1 ignoradas/)).toBeInTheDocument()
     // And NOT just song "A" in isolation the way the single-song view would render it.

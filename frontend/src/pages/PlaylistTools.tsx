@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   comparePlaylists,
   getPlaylistHealth,
@@ -7,6 +7,7 @@ import {
   mergePreview,
 } from '../api'
 import { friendlyError } from '../format'
+import ErrorNotice from './ErrorNotice'
 import RemoveDuplicates from './RemoveDuplicates'
 import type {
   MergeConfirmResponse,
@@ -303,10 +304,15 @@ function MergePanel({ playlists }: { playlists: Playlist[] }) {
 export default function PlaylistTools() {
   const [tab, setTab] = useState<Tab>('compare')
   const [playlists, setPlaylists] = useState<Playlist[]>([])
+  const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    getPlaylists().then(setPlaylists).catch(() => setPlaylists([]))
+  const load = useCallback(() => {
+    getPlaylists()
+      .then(setPlaylists)
+      .catch((e) => setError(friendlyError(e)))
   }, [])
+
+  useEffect(load, [load])
 
   return (
     <div>
@@ -322,6 +328,16 @@ export default function PlaylistTools() {
           Fusionar
         </button>
       </div>
+
+      {error && (
+        <ErrorNotice
+          message={error}
+          onRetry={() => {
+            setError(null)
+            load()
+          }}
+        />
+      )}
 
       {tab === 'compare' && <ComparePanel playlists={playlists} />}
       {tab === 'health' && <HealthPanel playlists={playlists} />}

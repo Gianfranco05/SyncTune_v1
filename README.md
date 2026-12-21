@@ -9,16 +9,29 @@ punta, con preview, nivel de confianza, detección de duplicados,
 confirmación explícita e historial. Además: conexión con YouTube vía OAuth
 de Google, un Centro de Conexiones, un Dashboard con estadísticas reales, y
 herramientas de playlist (comparar, detectar y quitar duplicados, fusionar).
-También podés retomar o descartar una revisión pendiente, deshacer una
-importación y traer solo las canciones nuevas de una playlist ya importada.
+
+También podés:
+- retomar o descartar una revisión pendiente, sin perder lo que ya elegiste;
+- deshacer una importación;
+- traer solo las canciones nuevas de las playlists ya importadas, de a una o
+  de todas juntas;
+- ver las canciones que no se encontraron en Spotify y descargarlas en CSV.
+
 La app recuerda las versiones que elegís a mano y reintenta sola cuando
-Spotify limita las solicitudes. Tema
-claro/oscuro/sistema y command palette (Ctrl+K). Ver
-[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) y
-[docs/EVOLUTION_PLAN.md](docs/EVOLUTION_PLAN.md) para el detalle fase por
-fase. Sincronización automática/bidireccional y jobs en background
-quedaron pospuestos deliberadamente (ver esos documentos) — no hay
-infraestructura de jobs ni una política de conflictos definida todavía.
+Spotify limita las solicitudes. Si algo falla al cargar, muestra el error con
+un botón **Reintentar**, y solo pide reconectar una cuenta cuando el permiso
+realmente venció, no por una caída momentánea de Spotify o Google. Tiene tema
+claro/oscuro/sistema y command palette (Ctrl+K).
+
+La sincronización automática o bidireccional y los jobs en background están
+pospuestos a propósito: las novedades se buscan a mano.
+
+| Documento | Contenido |
+|-----------|-----------|
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Cómo publicarla en Render + Neon |
+| [docs/SPOTIFY_TO_YOUTUBE.md](docs/SPOTIFY_TO_YOUTUBE.md) | Diseño para el sentido inverso, Spotify → YouTube (sin implementar) |
+| [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) | Registro histórico, fase por fase |
+| [docs/EVOLUTION_PLAN.md](docs/EVOLUTION_PLAN.md) | Análisis y plan de evolución |
 
 ## ⚠️ Limitación importante de Spotify (léela antes de probar)
 
@@ -38,6 +51,7 @@ React (frontend)
 FastAPI (backend)
       ↓
 Services (spotify_service, youtube_service, matching_service, sync_service,
+          correction_service, link_service, undo_service, dedupe_service,
           playlist_service, track_identity_service, analytics_service)
       ↓
 Spotify Web API / YouTube Data API v3        PostgreSQL
@@ -48,6 +62,11 @@ que requieran tokens — todo pasa por el backend. Los tokens se guardan
 cifrados en la base de datos, nunca en la cookie de sesión ni en el
 frontend.
 
+En desarrollo, el frontend y el backend son dos servidores. Publicada, es un
+solo servicio: el backend entrega también el frontend ya compilado
+(`STATIC_DIR`). Tiene que correr con **un solo proceso**, porque el avance de
+los análisis y los bloqueos de operaciones en curso viven en memoria.
+
 ## Estructura
 
 ```
@@ -57,25 +76,34 @@ backend/
 │   ├── api/                  # endpoints HTTP (sin lógica de negocio)
 │   │   ├── spotify.py         # OAuth, perfil, playlists
 │   │   ├── youtube.py         # OAuth de Google (login/callback/status/disconnect)
-│   │   ├── sync.py            # preview / confirmar / historial (canción y playlist)
+│   │   ├── sync.py            # preview, confirmar, revisión, deshacer, historial, sin coincidencia
+│   │   ├── links.py           # playlists vinculadas y búsqueda de novedades
 │   │   ├── dashboard.py       # estadísticas + actividad reciente
-│   │   └── playlists.py       # comparar / salud (duplicados) / fusionar
+│   │   └── playlists.py       # comparar / salud / quitar duplicados / fusionar
 │   ├── services/              # toda la comunicación con APIs externas + lógica
 │   │   ├── spotify_service.py
 │   │   ├── youtube_service.py       # video/playlist lookup (API key) + OAuth (Google)
 │   │   ├── matching_service.py      # limpieza de título + scoring de confianza
 │   │   ├── sync_service.py          # orquesta youtube+spotify+matching, persiste
+│   │   ├── correction_service.py    # recuerda las versiones elegidas a mano
+│   │   ├── link_service.py          # playlists vinculadas y qué videos ya se procesaron
+│   │   ├── undo_service.py          # deshacer una importación
+│   │   ├── dedupe_service.py        # quitar duplicados de una playlist
 │   │   ├── track_identity_service.py # "¿son la misma canción?" (comparador, duplicados)
 │   │   ├── playlist_service.py      # comparar/salud/fusionar playlists
 │   │   └── analytics_service.py     # agregados de syncs/sync_items para el dashboard
 │   ├── models/                 # tablas SQLAlchemy
 │   │   ├── user.py, connection.py, sync.py, sync_item.py
+│   │   └── track_correction.py, playlist_link.py
 │   ├── schemas/                # modelos Pydantic de request/response
 │   ├── core/
 │   │   ├── config.py           # Settings (variables de entorno)
 │   │   ├── database.py         # engine/sesión SQLAlchemy
 │   │   ├── security.py         # ciclo de vida de tokens (Spotify + YouTube)
 │   │   ├── crypto.py           # cifrado de tokens en reposo
+│   │   ├── errors.py           # errores de las APIs externas
+│   │   ├── frontend.py         # sirve el frontend compilado (STATIC_DIR)
+│   │   ├── security_headers.py # encabezados de seguridad en producción
 │   │   └── logging.py          # eventos nombrados, nunca con secretos
 │   └── tests/                  # pytest (unit + integración contra Postgres + API/TestClient)
 ├── migrations/                 # Alembic
@@ -88,17 +116,25 @@ frontend/
 │   ├── pages/Landing.tsx        # página de inicio sin sesión (estilos propios en Landing.css)
 │   ├── pages/SongImport.tsx     # flujo de una canción
 │   ├── pages/PlaylistImport.tsx # flujo de una playlist completa
-│   ├── pages/History.tsx        # historial
+│   ├── pages/review.tsx, reviewActions.ts # revisión compartida por los flujos de importación
+│   ├── pages/History.tsx        # historial, descartar y deshacer
+│   ├── pages/ResumeReview.tsx   # retomar una revisión pendiente
+│   ├── pages/Links.tsx          # Novedades de playlists vinculadas
+│   ├── pages/NotFound.tsx       # canciones sin coincidencia + CSV
 │   ├── pages/Connections.tsx    # Centro de Conexiones (Spotify + YouTube)
 │   ├── pages/Dashboard.tsx      # estadísticas + actividad reciente
 │   ├── pages/PlaylistTools.tsx  # comparar / salud / fusionar
+│   ├── pages/RemoveDuplicates.tsx # elegir y quitar duplicados
+│   ├── pages/Settings.tsx       # modo simple/avanzado y seguro/rápido
+│   ├── pages/ErrorNotice.tsx    # error con Reintentar o Reconectar
 │   ├── pages/CommandPalette.tsx # Ctrl+K
 │   ├── format.ts                # helpers compartidos (fechas, labels, errores)
-│   └── api.ts, types.ts
+│   └── api.ts, types.ts, settings.ts
 └── Dockerfile, nginx.conf
 
-docker-compose.yml               # Postgres + backend + frontend
-.github/workflows/ci.yml         # tests de backend + build de frontend
+Dockerfile, render.yaml          # publicación: un solo servicio (docs/DEPLOY.md)
+docker-compose.yml               # local: Postgres + backend + frontend
+.github/workflows/ci.yml         # tests de backend, tests y build de frontend
 ```
 
 `api/auth.py`, `api/users.py` del layout original del spec todavía no
@@ -160,13 +196,34 @@ uvicorn app.main:app --reload --port 8000
 ```
 Docs interactivas (OpenAPI): `http://127.0.0.1:8000/docs`.
 
+Si en Windows el servidor se cuelga o no recarga, corrélo sin `--reload` y
+reinicialo a mano después de cada cambio.
+
+Después de bajar cambios, volvé a correr `alembic upgrade head`: puede haber
+migraciones nuevas.
+
 ### 3. Frontend
 ```bash
 cd frontend
 npm install
+copy .env.example .env
 npm run dev
 ```
+`VITE_API_BASE_URL` tiene que valer `http://127.0.0.1:8000` en desarrollo. Si
+falta, la página le habla a su propio servidor y la API no responde.
+
 Abrí `http://127.0.0.1:5173`.
+
+### Variables opcionales del backend
+
+No hacen falta para desarrollar. Van en `backend/.env` o en el panel del
+hosting:
+
+| Variable | Por defecto | Para qué |
+|----------|-------------|----------|
+| `PRODUCTION` | `false` | Modo producción: cookie de sesión solo por HTTPS, encabezados de seguridad y `/docs` apagado. Exige una `SECRET_KEY` de 32 caracteres o más y un `FRONTEND_ORIGIN` con `https://`; si no, el servidor no arranca |
+| `ALLOWED_SPOTIFY_IDS` | vacío | IDs de Spotify que pueden entrar, separados por comas. Vacío: cualquiera que Spotify deje pasar (su propia lista de hasta 5) |
+| `STATIC_DIR` | sin definir | Carpeta con el frontend compilado, para servirlo desde el backend. El `Dockerfile` de la raíz ya la define |
 
 ## Opción B — Todo con Docker Compose
 
@@ -178,6 +235,14 @@ Levanta Postgres + backend (corre `alembic upgrade head` solo al arrancar)
 + frontend (build de producción de Vite servido por nginx) —
 `http://127.0.0.1:5173`. Verificado end-to-end: build, migración y
 frontend↔backend↔Postgres funcionando juntos.
+
+## Publicarla en internet
+
+El repo trae lo necesario para publicarla en Render (servicio web) y Neon
+(PostgreSQL): el `Dockerfile` de la raíz, `render.yaml` y el modo producción.
+El paso a paso, incluidas las cuentas y claves que tenés que cargar vos, está
+en [docs/DEPLOY.md](docs/DEPLOY.md). Publicarla no cambia los límites de
+Spotify ni el vencimiento a los 7 días de la conexión con Google.
 
 ## Flujo actual
 
@@ -212,12 +277,17 @@ Google, lee incluso playlists privadas):
 5. Igual que con una canción, la operación queda en `/history`.
 
 **Después de importar**:
-- **Retomar**: una revisión sin confirmar se reabre o descarta desde `/history`.
+- **Retomar**: una revisión sin confirmar se reabre o descarta desde
+  `/history`. Lo que elegiste se guarda solo, así que seguís donde estabas.
 - **Deshacer**: saca de la playlist solo lo que agregó esa importación, con
   confirmación previa.
 - **Novedades** (`/links`): al confirmar una playlist queda vinculada con su
   destino; "Buscar novedades" analiza solo las canciones que no se
-  procesaron antes. Las que ignoraste no vuelven a aparecer.
+  procesaron antes. Las que ignoraste no vuelven a aparecer. "Buscar
+  novedades en todas" las revisa una detrás de otra y se puede detener.
+- **Sin coincidencia** (`/not-found`): las canciones que no se encontraron en
+  Spotify, con enlaces para buscarlas y descarga en CSV. Salen de la lista
+  cuando las importás.
 - **Duplicados** (`/playlists`): elegís qué versión conservar. Conviene
   probarlo primero en una playlist de prueba.
 
@@ -225,7 +295,7 @@ Google, lee incluso playlists privadas):
 reciente), `/connections` (conectar/desconectar Spotify y YouTube, nunca
 tokens), `/playlists` (comparar dos playlists, detectar duplicados dentro
 de una — "Playlist Health" —, fusionar varias con opción de evitar
-duplicados). **Ctrl+K** abre un command palette para saltar entre
+duplicados), `/settings` (modo simple/avanzado y seguro/rápido). **Ctrl+K** abre un command palette para saltar entre
 secciones; el ícono de tema en el header cicla Sistema → Claro → Oscuro.
 
 ## Endpoints principales
@@ -254,7 +324,9 @@ secciones; el ícono de tema en el header cicla Sistema → Claro → Oscuro.
 | GET | `/api/sync/playlist/progress` | Avance del análisis de una playlist |
 | GET | `/api/sync/{id}/review` | Reabre una revisión pendiente |
 | POST | `/api/sync/{id}/rematch` | Vuelve a buscar candidatos de una revisión antigua |
+| PUT | `/api/sync/{id}/draft` | Guarda lo elegido en una revisión sin confirmar |
 | POST | `/api/sync/{id}/discard` | Descarta una revisión pendiente |
+| GET | `/api/sync/not-found` | Canciones importadas que no se encontraron en Spotify |
 | GET / POST | `/api/sync/{id}/undo` | Vista previa y ejecución de deshacer una importación |
 | GET | `/api/playlists/{id}/duplicates` | Grupos de duplicados para elegir qué quitar |
 | POST | `/api/playlists/{id}/duplicates/remove` | Quita los duplicados confirmados |
@@ -267,6 +339,7 @@ secciones; el ícono de tema en el header cicla Sistema → Claro → Oscuro.
 | GET | `/api/playlists/{id}/health` | Detecta duplicados dentro de una playlist |
 | POST | `/api/playlists/merge/preview` | Vista previa de fusionar N playlists (con o sin dedupe) |
 | POST | `/api/playlists/merge/confirm` | Fusiona N playlists en una nueva o existente |
+| GET | `/api/health` | Control de salud para el hosting (no consulta la base) |
 
 ## Tests
 
@@ -280,8 +353,9 @@ Requiere Postgres corriendo (`docker compose up -d postgres`) — algunos
 tests insertan filas reales contra la base y las revierten al final (ver
 `app/tests/conftest.py`). Cubren, entre otras cosas: motor de matching (con los
 casos de ejemplo del spec), identidad de tracks, parser de URLs (video y
-playlist), OAuth de Google, cifrado de tokens, agregados del dashboard, y
-un test de seguridad a nivel API (`test_api_auth.py`, con `TestClient` de
+playlist), OAuth y renovación de tokens, cifrado, límites de Spotify,
+revisiones pendientes, correcciones recordadas, deshacer, quitar duplicados,
+playlists vinculadas, modo producción, agregados del dashboard, y un test de seguridad a nivel API (`test_api_auth.py`, con `TestClient` de
 FastAPI) que confirma que todo endpoint protegido devuelve 401 sin sesión.
 
 ```bash
@@ -292,13 +366,14 @@ npm test
 Los tests de frontend usan Vitest y Testing Library sobre jsdom, con la API
 simulada: no necesitan backend ni base de datos.
 
-## Docker
+## Integración continua
 
-`docker-compose.yml` levanta el stack completo (Postgres + backend +
-frontend) — ver "Opción B" arriba. `.github/workflows/ci.yml` corre los
-tests de backend y el build de frontend en cada push/PR; todavía no puede
-ejecutarse porque el proyecto no tiene un remoto de GitHub configurado
-(el repo Git local ya existe, `git init`, sin commits todavía).
+El repo es [Gianfranco05/SyncTune_v1](https://github.com/Gianfranco05/SyncTune_v1).
+GitHub Actions (`.github/workflows/ci.yml`) corre en cada push a `main` y en
+cada pull request: migraciones y tests de backend contra un Postgres real,
+tests, chequeo de tipos y build de frontend, y arranque de la imagen que se
+publica. El lint (`npm run lint`) se corre
+a mano.
 
 ## License
 

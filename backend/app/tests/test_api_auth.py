@@ -30,6 +30,8 @@ class TestUnauthenticatedAccessIsRejected:
             ("get", "/api/sync/1/review", None),
             ("post", "/api/sync/1/rematch", None),
             ("post", "/api/sync/1/discard", None),
+            ("put", "/api/sync/1/draft", {"items": []}),
+            ("get", "/api/sync/not-found", None),
             (
                 "post",
                 "/api/sync/playlist/preview",

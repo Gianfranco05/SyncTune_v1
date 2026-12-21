@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from app.core.database import get_db
 from app.core.security import get_current_user_id, get_valid_access_token
 from app.main import app
-from app.models import SyncStatus, User
+from app.models import SyncItemStatus, SyncStatus, User
 from app.services import spotify_service, sync_service, youtube_service
 
 
@@ -178,3 +178,76 @@ class TestConfirmAndDiscard:
         assert response.json()["status"] == "cancelled"
         assert client.post(f"/api/sync/{sync.id}/confirm", json=_confirm_body()).status_code == 409
         assert added == []
+
+
+class TestDraft:
+    """Choices made while reviewing survive leaving the page."""
+
+    @pytest.fixture
+    def sync(self, db, user_id):
+        items = [{"video": _video(n), "candidates": [_candidate(f"t{n}")]} for n in (1, 2, 3)]
+        sync, _ = sync_service.create_pending_playlist_sync(db, user_id, "Mix", items)
+        return sync
+
+    def _drafts(self, client, sync) -> list:
+        return [i["draft"] for i in client.get(f"/api/sync/{sync.id}/review").json()["items"]]
+
+    def test_reopening_gives_back_what_was_chosen(self, client, sync):
+        first, second, _ = sorted(i.id for i in sync.items)
+        manual = {**_candidate("other"), "manual": True}
+        response = client.put(
+            f"/api/sync/{sync.id}/draft",
+            json={"items": [{"item_id": first, "track": manual}, {"item_id": second, "track": None}]},
+        )
+        assert response.status_code == 200
+
+        chosen, skipped, untouched = self._drafts(client, sync)
+        assert (chosen["track"]["id"], chosen["track"]["manual"]) == ("other", True)
+        assert skipped == {"track": None}
+        assert untouched is None
+
+    def test_items_of_another_review_are_ignored(self, db, client, user_id, sync):
+        other = sync_service.create_pending_sync(db, user_id, _video(9), [_candidate("t9")])
+        client.put(f"/api/sync/{sync.id}/draft", json={"items": [{"item_id": other.items[0].id, "track": None}]})
+        assert self._drafts(client, other) == [None]
+
+    def test_only_the_owner_and_only_while_pending(self, db, client, sync):
+        foreign = sync_service.create_pending_sync(db, _make_user(db), _video(9), [])
+        assert client.put(f"/api/sync/{foreign.id}/draft", json={"items": []}).status_code == 404
+        client.post(f"/api/sync/{sync.id}/discard")
+        assert client.put(f"/api/sync/{sync.id}/draft", json={"items": []}).status_code == 409
+
+
+class TestNotFound:
+    def _import(self, db, user_id, *songs):
+        """songs: (video number, candidates, final status)"""
+        items = [{"video": _video(n), "candidates": candidates} for n, candidates, _ in songs]
+        sync, _ = sync_service.create_pending_playlist_sync(db, user_id, "Mix", items)
+        for item, (_, _, status) in zip(sorted(sync.items, key=lambda i: i.id), songs):
+            item.status = status
+        sync.status = SyncStatus.completed
+        db.commit()
+
+    def _titles(self, client) -> list[str]:
+        return [s["title"] for s in client.get("/api/sync/not-found").json()]
+
+    def test_lists_only_songs_without_any_match(self, db, client, user_id):
+        self._import(
+            db,
+            user_id,
+            (1, [], SyncItemStatus.skipped),
+            (2, [_candidate("t2")], SyncItemStatus.skipped),  # ignored by choice
+            (3, None, SyncItemStatus.skipped),  # too old to know
+            (4, [], SyncItemStatus.imported),  # found by hand
+        )
+        self._import(db, _make_user(db), (5, [], SyncItemStatus.skipped))
+        assert self._titles(client) == ["Song 1"]
+
+    def test_once_per_video_and_gone_once_imported(self, db, client, user_id):
+        self._import(db, user_id, (1, [], SyncItemStatus.skipped), (2, [], SyncItemStatus.skipped))
+        self._import(db, user_id, (1, [], SyncItemStatus.skipped), (2, [], SyncItemStatus.duplicate))
+        assert self._titles(client) == ["Song 1"]
+
+    def test_pending_reviews_do_not_count(self, db, client, user_id):
+        sync_service.create_pending_sync(db, user_id, _video(1), [])
+        assert self._titles(client) == []

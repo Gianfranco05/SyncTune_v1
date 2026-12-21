@@ -20,6 +20,8 @@ class SpotifyTrackCandidate(BaseModel):
     confidence_level: str
     # The user chose this track for this video before.
     remembered: bool = False
+    # Picked with "Buscar manualmente" (only in a saved draft).
+    manual: bool = False
 
 
 class Playlist(BaseModel):

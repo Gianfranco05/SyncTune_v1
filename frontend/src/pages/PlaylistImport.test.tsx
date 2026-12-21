@@ -15,14 +15,17 @@ vi.mock('../api', async (importOriginal) => ({
   confirmPlaylist: vi.fn(),
   createPlaylist: vi.fn(),
   searchTracks: vi.fn(),
+  saveDraft: vi.fn(),
 }))
 
 import {
+  ApiError,
   confirmPlaylist,
   getPlaylists,
   getYoutubePlaylists,
   getYoutubeStatus,
   previewPlaylist,
+  saveDraft,
   searchTracks,
 } from '../api'
 
@@ -93,8 +96,9 @@ async function pickDestination(user: ReturnType<typeof userEvent.setup>) {
 describe('PlaylistImport', () => {
   beforeEach(() => {
     localStorage.clear()
-    vi.mocked(getYoutubeStatus).mockResolvedValue({ authenticated: true })
-    vi.mocked(getPlaylists).mockResolvedValue([{ id: 'p1', name: 'Gym' }])
+    vi.mocked(getYoutubeStatus).mockReset().mockResolvedValue({ authenticated: true })
+    vi.mocked(saveDraft).mockReset().mockResolvedValue({ ok: true })
+    vi.mocked(getPlaylists).mockReset().mockResolvedValue([{ id: 'p1', name: 'Gym' }])
     vi.mocked(getYoutubePlaylists).mockReset().mockResolvedValue([])
     vi.mocked(previewPlaylist).mockReset()
     vi.mocked(confirmPlaylist).mockReset().mockResolvedValue(done)
@@ -225,5 +229,108 @@ describe('PlaylistImport', () => {
 
     expect(screen.getByText('Sin coincidencia')).toBeInTheDocument()
     expect(screen.queryByText('Video 0')).not.toBeInTheDocument()
+  })
+
+  it('shows a failed YouTube status instead of asking to connect, and retries it', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getYoutubeStatus).mockRejectedValueOnce(new ApiError(503, 'YouTube no está respondiendo.'))
+    vi.mocked(getYoutubePlaylists).mockResolvedValue([{ id: 'PL1', title: 'Mix', video_count: 1, thumbnail: null }])
+    renderPlaylist()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('YouTube no está respondiendo.')
+    expect(screen.queryByText(/necesitás conectar/i)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }))
+
+    expect(await screen.findByLabelText(/Origen · YouTube/)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('still takes a pasted URL when the YouTube playlists could not be loaded', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getYoutubePlaylists).mockRejectedValue(new ApiError(503, 'YouTube no está respondiendo.'))
+    vi.mocked(previewPlaylist).mockResolvedValue(batch(0, null, 1))
+    renderPlaylist()
+
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
+    await loadPreview(user)
+    expect(screen.getByText('Video 0')).toBeInTheDocument()
+  })
+
+  it('does not offer to reconnect when Spotify is just not answering', async () => {
+    const user = userEvent.setup()
+    vi.mocked(previewPlaylist).mockRejectedValue(new ApiError(503, 'Spotify no está respondiendo. Esperá un momento y probá de nuevo.'))
+    renderPlaylist()
+    await user.type(await screen.findByPlaceholderText(/url de playlist/i), 'https://youtube.com/playlist?list=PL1{Enter}')
+
+    expect(await screen.findByText(/no está respondiendo/i)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /reconectar/i })).not.toBeInTheDocument()
+  })
+
+  it('saves each choice to the sync of its own batch, and only what the user changed', async () => {
+    const user = userEvent.setup()
+    const second = batch(50, null, 60)
+    second.items[0].item_id = 2
+    vi.mocked(previewPlaylist).mockResolvedValueOnce(batch(0, 50, 60)).mockResolvedValueOnce(second)
+    renderPlaylist()
+    await loadPreview(user)
+    await user.click(screen.getByRole('button', { name: /analizar toda la playlist/i }))
+    const row = await screen.findByLabelText('Coincidencia para Video 50')
+    expect(saveDraft).not.toHaveBeenCalled()
+
+    await user.selectOptions(row, '')
+    await user.selectOptions(screen.getByLabelText('Coincidencia para Video 0'), '')
+
+    await waitFor(() =>
+      expect(vi.mocked(saveDraft).mock.calls).toEqual([
+        [150, [{ item_id: 2, track: null }]],
+        [100, [{ item_id: 1, track: null }]],
+      ]),
+    )
+  })
+
+  it('never sends two saves at once, so the last choice wins', async () => {
+    const user = userEvent.setup()
+    let finish = () => {}
+    vi.mocked(saveDraft).mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve({ ok: true }))))
+    vi.mocked(previewPlaylist).mockResolvedValue(batch(0, null, 1))
+    renderPlaylist()
+    await loadPreview(user)
+    const row = screen.getByLabelText('Coincidencia para Video 0')
+
+    await user.selectOptions(row, '')
+    await user.selectOptions(row, 't0')
+    expect(saveDraft).toHaveBeenCalledOnce()
+    finish()
+
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2))
+    expect(saveDraft).toHaveBeenLastCalledWith(100, [{ item_id: 1, track: expect.objectContaining({ id: 't0' }) }])
+  })
+
+  it('warns when a choice could not be saved, retries it with the next one and still confirms', async () => {
+    const user = userEvent.setup()
+    vi.mocked(saveDraft).mockRejectedValueOnce(new Error('boom')).mockRejectedValueOnce(new Error('boom'))
+    const data = batch(0, null, 2)
+    data.items.push({ ...data.items[0], item_id: 2, video: { ...data.items[0].video, title: 'Otro video' } })
+    vi.mocked(previewPlaylist).mockResolvedValue(data)
+    renderPlaylist()
+    await loadPreview(user)
+
+    await user.selectOptions(screen.getByLabelText('Coincidencia para Video 0'), '')
+    expect(await screen.findByText(/no pudimos guardar tus cambios/i)).toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Coincidencia para Otro video'), '')
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2))
+    expect(screen.getByText(/no pudimos guardar tus cambios/i)).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Coincidencia para Otro video'), 't0')
+    await waitFor(() => expect(screen.queryByText(/no pudimos guardar tus cambios/i)).not.toBeInTheDocument())
+    expect(saveDraft).toHaveBeenLastCalledWith(100, [
+      { item_id: 1, track: null },
+      { item_id: 2, track: expect.objectContaining({ id: 't0' }) },
+    ])
+
+    await pickDestination(user)
+    await user.click(screen.getByRole('button', { name: /confirmar cambios/i }))
+    expect(await screen.findByText(/agregadas/i)).toBeInTheDocument()
   })
 })

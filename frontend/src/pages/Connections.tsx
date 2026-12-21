@@ -1,17 +1,23 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { getYoutubeStatus, spotifyDisconnect, youtubeDisconnect, youtubeLoginUrl } from '../api'
+import { friendlyError } from '../format'
 import type { SpotifyMe, YoutubeMe } from '../types'
+import ErrorNotice from './ErrorNotice'
 
 function ConnectionCard({
   name,
   connection,
   connectHref,
   onDisconnect,
+  error,
+  onRetry,
 }: {
   name: string
   connection: SpotifyMe | YoutubeMe | null
   connectHref?: string
   onDisconnect: () => void
+  error: string | null
+  onRetry?: () => void
 }) {
   const head = (
     <div className="connection-card-head">
@@ -26,7 +32,11 @@ function ConnectionCard({
     return (
       <div className="connection-card">
         {head}
-        <p className="connection-account">Cargando...</p>
+        {error ? (
+          <ErrorNotice message={error} onRetry={onRetry} />
+        ) : (
+          <p className="connection-account">Cargando...</p>
+        )}
       </div>
     )
   }
@@ -52,6 +62,7 @@ function ConnectionCard({
           )}
         </>
       )}
+      {error && <ErrorNotice message={error} />}
     </div>
   )
 }
@@ -64,22 +75,36 @@ export default function Connections({
   onSpotifyChange: (me: SpotifyMe) => void
 }) {
   const [youtubeMe, setYoutubeMe] = useState<YoutubeMe | null>(null)
+  const [spotifyError, setSpotifyError] = useState<string | null>(null)
+  const [youtubeError, setYoutubeError] = useState<string | null>(null)
 
-  useEffect(() => {
+  const loadYoutube = useCallback(() => {
     getYoutubeStatus()
       .then(setYoutubeMe)
-      .catch(() => setYoutubeMe({ authenticated: false }))
+      .catch((e) => setYoutubeError(friendlyError(e)))
   }, [])
+
+  useEffect(loadYoutube, [loadYoutube])
 
   async function handleDisconnectSpotify() {
     if (!confirm('Esto desconecta tu cuenta de Spotify de SyncTune y borra el token guardado. ¿Continuar?')) return
-    await spotifyDisconnect()
-    onSpotifyChange({ authenticated: false })
+    setSpotifyError(null)
+    try {
+      await spotifyDisconnect()
+      onSpotifyChange({ authenticated: false })
+    } catch (e) {
+      setSpotifyError(friendlyError(e))
+    }
   }
 
   async function handleDisconnectYoutube() {
-    await youtubeDisconnect()
-    setYoutubeMe({ authenticated: false })
+    setYoutubeError(null)
+    try {
+      await youtubeDisconnect()
+      setYoutubeMe({ authenticated: false })
+    } catch (e) {
+      setYoutubeError(friendlyError(e))
+    }
   }
 
   return (
@@ -90,12 +115,22 @@ export default function Connections({
         y la cuenta conectada.
       </p>
       <div className="connections-grid">
-        <ConnectionCard name="Spotify" connection={spotifyMe} onDisconnect={handleDisconnectSpotify} />
+        <ConnectionCard
+          name="Spotify"
+          connection={spotifyMe}
+          onDisconnect={handleDisconnectSpotify}
+          error={spotifyError}
+        />
         <ConnectionCard
           name="YouTube"
           connection={youtubeMe}
           connectHref={youtubeLoginUrl()}
           onDisconnect={handleDisconnectYoutube}
+          error={youtubeError}
+          onRetry={() => {
+            setYoutubeError(null)
+            loadYoutube()
+          }}
         />
       </div>
       <p className="connections-note">

@@ -71,3 +71,47 @@ jobs:
       - name: Type-check and build
         working-directory: frontend
         run: npm run build
+
+  # La imagen que se publica (docs/DEPLOY.md): que construya, migre una base
+  # vacía y sirva la página y la API.
+  deploy-image:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: synctune
+          POSTGRES_PASSWORD: synctune
+          POSTGRES_DB: synctune
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U synctune"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t synctune .
+      - name: Start it
+        run: >-
+          docker run -d --name synctune --network host
+          -e PORT=8000
+          -e PRODUCTION=true
+          -e SECRET_KEY=ci-dummy-secret-key-0123456789abcdef
+          -e FRONTEND_ORIGIN=https://synctune.example
+          -e DATABASE_URL=postgresql://synctune:synctune@localhost:5432/synctune
+          -e SPOTIFY_CLIENT_ID=ci
+          -e SPOTIFY_CLIENT_SECRET=ci
+          -e SPOTIFY_REDIRECT_URI=https://synctune.example/api/spotify/callback
+          -e YOUTUBE_API_KEY=ci
+          synctune
+      - name: Check the API and the page
+        run: |
+          curl -sSf --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/api/health
+          curl -sSf http://127.0.0.1:8000/ | grep '<div id="root">'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/no-existe)" = 404
+      - name: Container logs
+        if: failure()
+        run: docker logs synctune

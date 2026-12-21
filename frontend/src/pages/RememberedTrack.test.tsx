@@ -32,6 +32,8 @@ const destination: Destination = {
   newName: '',
   setNewName: vi.fn(),
   resolve: vi.fn(),
+  error: null,
+  reload: vi.fn(),
 }
 
 describe('remembered track', () => {

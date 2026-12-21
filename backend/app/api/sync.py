@@ -9,6 +9,8 @@ from app.core.database import get_db
 from app.core.security import get_current_user_id, get_valid_access_token, get_valid_youtube_access_token
 from app.models import Sync, SyncStatus
 from app.schemas.sync import (
+    DraftRequest,
+    NotFoundSong,
     PlaylistConfirmRequest,
     PlaylistPreviewItem,
     PlaylistProgress,
@@ -209,6 +211,19 @@ async def rematch(
     return sync_service.get_review(sync)
 
 
+@router.put("/{sync_id}/draft")
+def save_draft(
+    sync_id: int,
+    body: DraftRequest,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """Keeps what the user chose so far, so a reopened review continues there."""
+    sync = _get_pending_sync(db, sync_id, user_id)
+    sync_service.save_draft(db, sync, {i.item_id: i.track.model_dump() if i.track else None for i in body.items})
+    return {"ok": True}
+
+
 @router.post("/{sync_id}/discard", response_model=SyncOut)
 def discard(sync_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
     sync = _get_pending_sync(db, sync_id, user_id)
@@ -269,6 +284,11 @@ def history(db: Session = Depends(get_db), user_id: int = Depends(get_current_us
         .options(selectinload(Sync.items))
         .order_by(Sync.created_at.desc())
     ).all()
+
+
+@router.get("/not-found", response_model=list[NotFoundSong])
+def not_found(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
+    return sync_service.list_not_found(db, user_id)
 
 
 @router.get("/{sync_id}", response_model=SyncOut)

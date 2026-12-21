@@ -1,0 +1,27 @@
+# Para el Dockerfile de la raíz. Se ignora todo y se permite solo lo que la
+# imagen necesita: una carpeta o un .env nuevos quedan afuera sin tocar nada.
+*
+
+!backend/requirements.txt
+!backend/alembic.ini
+!backend/app
+!backend/migrations
+
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/public
+!frontend/src
+!frontend/vite.config.ts
+!frontend/tsconfig*.json
+
+# Dentro de lo permitido, esto tampoco entra.
+**/.env
+**/.env.*
+**/.git
+**/.venv
+**/node_modules
+**/dist
+**/__pycache__
+**/.pytest_cache
+backend/app/tests
