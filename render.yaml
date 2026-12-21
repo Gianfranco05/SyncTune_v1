@@ -1,0 +1,40 @@
+# Blueprint de Render. Paso a paso en docs/DEPLOY.md.
+# Referencia: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: synctune
+    runtime: docker
+    plan: free
+    # Cerca de la base: en Neon, elegí AWS US East 1 (N. Virginia).
+    region: virginia
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    # Publica un commit solo si pasaron los checks de GitHub Actions.
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PRODUCTION
+        value: "true"
+      - key: SECRET_KEY
+        generateValue: true
+      # sync: false = el valor se carga en Render, nunca en este archivo.
+      - key: DATABASE_URL
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: SPOTIFY_CLIENT_ID
+        sync: false
+      - key: SPOTIFY_CLIENT_SECRET
+        sync: false
+      - key: SPOTIFY_REDIRECT_URI
+        sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: ALLOWED_SPOTIFY_IDS
+        sync: false
