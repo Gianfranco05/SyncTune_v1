@@ -1,0 +1,338 @@
+/* Página de inicio sin sesión. Es siempre oscura: define sus propios colores
+   y no usa los tokens --stt-*, que cambian con el tema. */
+@font-face {
+  font-family: 'Onest';
+  src: url('../assets/fonts/onest-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+.landing {
+  --landing-bg: #07110c;
+  --landing-text: #f2fff7;
+  --landing-text-soft: #bcd5c6;
+  --landing-text-muted: #a9c5b4;
+  --landing-green: #1ed760;
+  --landing-green-hover: #3be477;
+  --landing-on-green: #04140a;
+  --landing-yellow: #ffd34e;
+  --landing-surface: #10211a;
+  --landing-border: #24402f;
+  --landing-gutter: 1.25rem;
+
+  min-height: 100vh;
+  overflow-x: clip;
+  background: var(--landing-bg);
+  color: var(--landing-text);
+  font-family: 'Onest', system-ui, 'Segoe UI', Roboto, sans-serif;
+  font-weight: 500;
+  line-height: 1.4;
+  color-scheme: dark;
+}
+
+/* Que el fondo y la barra de scroll no queden claros con el tema claro. */
+html:has(.landing) {
+  scrollbar-color: #3b5c49 #07110c;
+}
+
+body:has(.landing) {
+  background: #07110c;
+}
+
+.landing-header {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 1.25rem var(--landing-gutter);
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+
+.landing-logo {
+  display: grid;
+  place-items: center;
+  width: 1.7em;
+  height: 1.7em;
+  border-radius: 0.48em;
+  background: var(--landing-green);
+  color: var(--landing-on-green);
+}
+
+.landing-logo svg {
+  width: 56%;
+}
+
+.landing-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 var(--landing-gutter);
+  padding: 0.35rem 0.5rem 0.35rem 1rem;
+  border: 1px solid #8a4a44;
+  border-radius: 12px;
+  background: #2a1614;
+  color: #ffc9c2;
+  font-size: 0.95rem;
+}
+
+.landing .landing-notice-close {
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  border: none;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.landing .landing-notice-close:hover:not(:disabled) {
+  background: none;
+  color: #fff;
+}
+
+.landing-hero {
+  display: grid;
+  gap: 3rem;
+  padding: 2rem var(--landing-gutter) 3rem;
+  background: radial-gradient(circle 20rem at 100% 62%, #1ed76038, #1ed76000);
+}
+
+.landing-title {
+  max-width: 6.5em;
+  font-size: clamp(2.5rem, 14.5vw, 5.5rem);
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 0.98;
+}
+
+.landing-title-accent {
+  color: var(--landing-green);
+}
+
+.landing-lead {
+  max-width: 18.8em;
+  margin: 1.4rem 0 1.75rem;
+  color: var(--landing-text-soft);
+  font-size: 1.2rem;
+}
+
+.landing-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.5rem;
+  padding: 0.75rem 1.9rem;
+  border-radius: 99px;
+  background: var(--landing-green);
+  color: var(--landing-on-green);
+  font-size: 1.2rem;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.landing-button:hover {
+  background: var(--landing-green-hover);
+}
+
+.landing .landing-button:focus-visible,
+.landing .landing-notice-close:focus-visible {
+  outline: 3px solid var(--landing-text);
+  outline-offset: 3px;
+}
+
+.landing-note {
+  margin-top: 0.9rem;
+  color: var(--landing-text-muted);
+  font-size: 0.9rem;
+}
+
+.landing-songs {
+  display: grid;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 36rem;
+}
+
+.landing-song {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--landing-border);
+  border-radius: 18px;
+  background: var(--landing-surface);
+  box-shadow: 0 24px 50px #0008;
+}
+
+.landing-cover {
+  display: block;
+  width: 100%;
+  border-radius: 14%;
+}
+
+.landing-song-title,
+.landing-song-artist {
+  display: block;
+}
+
+.landing-song-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.landing-song-artist {
+  color: #9dbaa9;
+  font-size: 0.9rem;
+}
+
+.landing-song-label {
+  padding: 0.4rem 0.75rem;
+  border-radius: 99px;
+  background: var(--landing-green);
+  color: var(--landing-on-green);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.landing-song-review .landing-song-label {
+  background: var(--landing-yellow);
+}
+
+/* El diseño usa 0.62; un poco más para que el artista llegue a contraste AA. */
+.landing-song-repeated {
+  opacity: 0.72;
+}
+
+.landing-song-repeated .landing-song-label {
+  background: #2c4437;
+  color: #d9efe2;
+}
+
+.landing-points {
+  display: grid;
+  gap: 1.5rem;
+  margin: 0 var(--landing-gutter);
+  padding: 2rem 0 3rem;
+  border-top: 1px solid var(--landing-border);
+  list-style: none;
+}
+
+.landing-points strong {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.landing-points span {
+  color: var(--landing-text-muted);
+  font-size: 0.95rem;
+}
+
+@media (min-width: 900px) {
+  /* --landing-u es "un píxel" de la lámina original de 1280x800: la portada
+     entera escala con la ventana, por ancho y por alto, sin deformarse. */
+  .landing {
+    --landing-u: clamp(0.7px, min(100vw / 1280, 100vh / 800), 1.5px);
+    --landing-gutter: calc(64 * var(--landing-u));
+
+    background: radial-gradient(
+        circle calc(438 * var(--landing-u)) at calc(100% - 320 * var(--landing-u)) calc(380 * var(--landing-u)),
+        #1ed76052,
+        #1ed76000
+      )
+      var(--landing-bg);
+  }
+
+  .landing-header {
+    gap: calc(14 * var(--landing-u));
+    padding-block: calc(44 * var(--landing-u)) 0;
+    font-size: calc(27 * var(--landing-u));
+  }
+
+  .landing-notice {
+    /* Ocupa el aire que hay sobre el título, sin empujar la portada. */
+    position: relative;
+    z-index: 1;
+    width: fit-content;
+    max-width: calc(570 * var(--landing-u));
+    margin-top: calc(16 * var(--landing-u));
+    margin-bottom: calc(-16 * var(--landing-u) - 3.45rem - 2px);
+  }
+
+  .landing-hero {
+    grid-template-columns: calc(570 * var(--landing-u)) minmax(0, 1fr);
+    gap: 0;
+    background: none;
+    min-height: calc(710 * var(--landing-u));
+    padding-block: calc(68 * var(--landing-u)) calc(40 * var(--landing-u));
+  }
+
+  .landing-copy {
+    padding-top: calc(48 * var(--landing-u));
+  }
+
+  .landing-title {
+    max-width: none;
+    font-size: calc(88 * var(--landing-u));
+  }
+
+  .landing-lead {
+    margin: calc(28 * var(--landing-u)) 0 calc(36 * var(--landing-u));
+    font-size: max(1.1rem, 25 * var(--landing-u));
+  }
+
+  .landing-button {
+    min-height: max(2.75rem, 77 * var(--landing-u));
+    padding: 0 calc(38 * var(--landing-u));
+    font-size: max(1.1rem, 25 * var(--landing-u));
+  }
+
+  .landing-note {
+    margin-top: calc(16 * var(--landing-u));
+    font-size: max(0.875rem, 16 * var(--landing-u));
+  }
+
+  /* Se sale 66 px de la lámina por la derecha, más el margen de la página. */
+  .landing-songs {
+    align-content: start;
+    justify-self: end;
+    gap: calc(18 * var(--landing-u));
+    width: calc(640 * var(--landing-u));
+    max-width: none;
+    margin-right: calc(-66 * var(--landing-u) - var(--landing-gutter));
+    transform: rotate(-4deg);
+  }
+
+  .landing-song {
+    grid-template-columns: calc(92 * var(--landing-u)) minmax(0, 1fr) auto;
+    gap: calc(22 * var(--landing-u));
+    padding: calc(15 * var(--landing-u));
+    border-radius: calc(22 * var(--landing-u));
+  }
+
+  .landing-song-title {
+    font-size: calc(26 * var(--landing-u));
+  }
+
+  .landing-song-artist {
+    font-size: calc(20 * var(--landing-u));
+  }
+
+  .landing-song-label {
+    margin-right: calc(95 * var(--landing-u));
+    padding: calc(9 * var(--landing-u)) calc(18 * var(--landing-u));
+    font-size: calc(20 * var(--landing-u));
+  }
+
+  .landing-points {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2rem;
+  }
+}

@@ -85,6 +85,7 @@ backend/
 frontend/
 ├── src/
 │   ├── pages/Home.tsx           # Centro de Importación: selector Canción/Playlist
+│   ├── pages/Landing.tsx        # página de inicio sin sesión (estilos propios en Landing.css)
 │   ├── pages/SongImport.tsx     # flujo de una canción
 │   ├── pages/PlaylistImport.tsx # flujo de una playlist completa
 │   ├── pages/History.tsx        # historial
@@ -277,12 +278,19 @@ pytest app/tests -v
 
 Requiere Postgres corriendo (`docker compose up -d postgres`) — algunos
 tests insertan filas reales contra la base y las revierten al final (ver
-`app/tests/conftest.py`). 76 tests en total: motor de matching (con los
+`app/tests/conftest.py`). Cubren, entre otras cosas: motor de matching (con los
 casos de ejemplo del spec), identidad de tracks, parser de URLs (video y
 playlist), OAuth de Google, cifrado de tokens, agregados del dashboard, y
 un test de seguridad a nivel API (`test_api_auth.py`, con `TestClient` de
 FastAPI) que confirma que todo endpoint protegido devuelve 401 sin sesión.
-Todavía no hay tests de frontend.
+
+```bash
+cd frontend
+npm test
+```
+
+Los tests de frontend usan Vitest y Testing Library sobre jsdom, con la API
+simulada: no necesitan backend ni base de datos.
 
 ## Docker
 

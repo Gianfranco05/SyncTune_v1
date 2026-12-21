@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
 import { getSpotifyMe, spotifyLogout } from './api'
 import type { SpotifyMe } from './types'
+import Landing from './pages/Landing'
 import Home from './pages/Home'
 import History from './pages/History'
 import ResumeReview from './pages/ResumeReview'
@@ -99,6 +100,10 @@ function App() {
     return <div className="container loading">Cargando...</div>
   }
 
+  if (!me.authenticated) {
+    return <Landing oauthError={oauthError} onDismissError={() => setOauthError(null)} />
+  }
+
   const paletteActions: PaletteAction[] = [
     { id: 'dashboard', label: 'Ir a Dashboard', run: () => navigate('/dashboard') },
     { id: 'song', label: 'Importar canción', run: () => navigate('/') },
@@ -121,44 +126,40 @@ function App() {
           </span>
           SyncTune
         </Link>
-        {me.authenticated && (
-          <>
-            <nav className="nav">
-              <NavLink to="/dashboard" className="nav-link">
-                Dashboard
-              </NavLink>
-              <NavLink to="/" end className="nav-link">
-                Sincronizar
-              </NavLink>
-              <NavLink to="/playlists" className="nav-link">
-                Playlists
-              </NavLink>
-              <NavLink to="/links" className="nav-link">
-                Novedades
-              </NavLink>
-              <NavLink to="/history" className="nav-link">
-                Historial
-              </NavLink>
-              <NavLink to="/connections" className="nav-link">
-                Conexiones
-              </NavLink>
-              <NavLink to="/settings" className="nav-link">
-                Config
-              </NavLink>
-            </nav>
-            <div className="header-actions">
-              <button className="button-ghost" onClick={cycleTheme} title="Cambiar tema (Ctrl+K para más acciones)">
-                {THEME_LABEL[theme]}
-              </button>
-              <span className="user-chip" title={me.display_name ?? me.id ?? undefined}>
-                {me.display_name ?? me.id}
-              </span>
-              <button className="button-ghost" onClick={handleLogout}>
-                Cerrar sesión
-              </button>
-            </div>
-          </>
-        )}
+        <nav className="nav">
+          <NavLink to="/dashboard" className="nav-link">
+            Dashboard
+          </NavLink>
+          <NavLink to="/" end className="nav-link">
+            Sincronizar
+          </NavLink>
+          <NavLink to="/playlists" className="nav-link">
+            Playlists
+          </NavLink>
+          <NavLink to="/links" className="nav-link">
+            Novedades
+          </NavLink>
+          <NavLink to="/history" className="nav-link">
+            Historial
+          </NavLink>
+          <NavLink to="/connections" className="nav-link">
+            Conexiones
+          </NavLink>
+          <NavLink to="/settings" className="nav-link">
+            Config
+          </NavLink>
+        </nav>
+        <div className="header-actions">
+          <button className="button-ghost" onClick={cycleTheme} title="Cambiar tema (Ctrl+K para más acciones)">
+            {THEME_LABEL[theme]}
+          </button>
+          <span className="user-chip" title={me.display_name ?? me.id ?? undefined}>
+            {me.display_name ?? me.id}
+          </span>
+          <button className="button-ghost" onClick={handleLogout}>
+            Cerrar sesión
+          </button>
+        </div>
       </header>
 
       {paletteOpen && <CommandPalette actions={paletteActions} onClose={() => setPaletteOpen(false)} />}
@@ -173,17 +174,14 @@ function App() {
       )}
 
       <Routes>
-        <Route path="/" element={<Home me={me} />} />
-        <Route path="/dashboard" element={me.authenticated ? <Dashboard /> : <Home me={me} />} />
-        <Route path="/playlists" element={me.authenticated ? <PlaylistTools /> : <Home me={me} />} />
-        <Route path="/links" element={me.authenticated ? <Links /> : <Home me={me} />} />
-        <Route path="/history" element={me.authenticated ? <History /> : <Home me={me} />} />
-        <Route path="/history/:syncId" element={me.authenticated ? <ResumeReview /> : <Home me={me} />} />
-        <Route
-          path="/connections"
-          element={me.authenticated ? <Connections spotifyMe={me} onSpotifyChange={setMe} /> : <Home me={me} />}
-        />
-        <Route path="/settings" element={me.authenticated ? <Settings /> : <Home me={me} />} />
+        <Route path="/" element={<Home />} />
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/playlists" element={<PlaylistTools />} />
+        <Route path="/links" element={<Links />} />
+        <Route path="/history" element={<History />} />
+        <Route path="/history/:syncId" element={<ResumeReview />} />
+        <Route path="/connections" element={<Connections spotifyMe={me} onSpotifyChange={setMe} />} />
+        <Route path="/settings" element={<Settings />} />
       </Routes>
     </div>
   )

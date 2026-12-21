@@ -263,11 +263,6 @@ button:disabled {
   cursor: not-allowed;
 }
 
-.button-lg {
-  padding: 0.85rem 1.8rem;
-  font-size: 1rem;
-}
-
 .link-button {
   padding: 0;
   border: none;
@@ -495,83 +490,6 @@ input[type='checkbox'] {
   background: var(--stt-accent);
   color: var(--stt-on-accent);
   font-weight: 600;
-}
-
-/* ── Onboarding (logged out) ────────────────────────────────────────── */
-
-.onboarding {
-  max-width: 560px;
-  margin: 0 auto;
-  padding: 4rem 0 2rem;
-  text-align: center;
-}
-
-.onboarding-logo {
-  display: grid;
-  place-items: center;
-  width: 64px;
-  height: 64px;
-  margin: 0 auto 1.5rem;
-  border-radius: 18px;
-  background: var(--stt-accent);
-  color: var(--stt-on-accent);
-  font-size: 2rem;
-  box-shadow: 0 10px 30px color-mix(in srgb, var(--stt-accent) 35%, transparent);
-}
-
-.onboarding p {
-  margin: 0.9rem 0 2rem;
-  color: var(--stt-text-muted);
-  font-size: 1.05rem;
-}
-
-.onboarding-steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.onboarding-steps li {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-}
-
-.onboarding-steps li > span {
-  display: none;
-}
-
-.feature-list {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.75rem;
-  margin-top: 3rem;
-  text-align: left;
-}
-
-.feature {
-  padding: 1rem;
-  border: 1px solid var(--stt-border);
-  border-radius: var(--stt-radius);
-  background: var(--stt-surface);
-}
-
-.feature strong {
-  display: block;
-  margin-bottom: 0.25rem;
-  font-size: 0.92rem;
-}
-
-.feature span {
-  color: var(--stt-text-muted);
-  font-size: 0.82rem;
-}
-
-@media (max-width: 640px) {
-  .feature-list {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* ── Song import ────────────────────────────────────────────────────── */
