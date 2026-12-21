@@ -5,6 +5,7 @@ import type { SpotifyMe } from './types'
 import Landing from './pages/Landing'
 import Home from './pages/Home'
 import History from './pages/History'
+import NotFound from './pages/NotFound'
 import ResumeReview from './pages/ResumeReview'
 import Links from './pages/Links'
 import Connections from './pages/Connections'
@@ -52,6 +53,7 @@ const OAUTH_ERROR_MESSAGE: Record<string, string> = {
   oauth_failed: 'No pudimos completar la conexión. Probá de nuevo.',
   no_channel: 'Esa cuenta de Google no tiene un canal de YouTube para conectar.',
   access_denied: 'Cancelaste la autorización, así que no se conectó la cuenta.',
+  not_allowed: 'Esa cuenta de Spotify no está autorizada para usar esta instalación.',
 }
 
 function App() {
@@ -112,6 +114,7 @@ function App() {
     { id: 'clean', label: 'Limpiar playlist (duplicados)', run: () => navigate('/playlists') },
     { id: 'links', label: 'Buscar novedades de playlists vinculadas', run: () => navigate('/links') },
     { id: 'history', label: 'Ver historial', run: () => navigate('/history') },
+    { id: 'not-found', label: 'Ver canciones sin coincidencia', run: () => navigate('/not-found') },
     { id: 'connections', label: 'Conexiones', run: () => navigate('/connections') },
     { id: 'settings', label: 'Configuración', run: () => navigate('/settings') },
     { id: 'theme', label: 'Cambiar tema', run: cycleTheme },
@@ -180,6 +183,7 @@ function App() {
         <Route path="/links" element={<Links />} />
         <Route path="/history" element={<History />} />
         <Route path="/history/:syncId" element={<ResumeReview />} />
+        <Route path="/not-found" element={<NotFound />} />
         <Route path="/connections" element={<Connections spotifyMe={me} onSpotifyChange={setMe} />} />
         <Route path="/settings" element={<Settings />} />
       </Routes>

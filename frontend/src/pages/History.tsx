@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getSyncHistory } from '../api'
+import { ApiError, getSyncHistory } from '../api'
 import { formatDate, friendlyError, statusKey, statusLabel } from '../format'
 import type { Sync } from '../types'
+import ErrorNotice from './ErrorNotice'
 import { discardReview } from './reviewActions'
 import { undoImport } from './undoActions'
 
@@ -13,11 +14,18 @@ export default function History() {
   const [undoingId, setUndoingId] = useState<number | null>(null)
   const [undoMessage, setUndoMessage] = useState<{ syncId: number; text: string } | null>(null)
 
-  useEffect(() => {
+  const load = useCallback(() => {
     getSyncHistory()
       .then(setSyncs)
-      .catch(() => setError('No pudimos cargar el historial.'))
+      .catch((e) => setError(e instanceof ApiError ? e.message : 'No pudimos cargar el historial.'))
   }, [])
+
+  useEffect(load, [load])
+
+  function retry() {
+    setError(null)
+    load()
+  }
 
   async function handleDiscard(syncId: number) {
     setActionError(null)
@@ -48,7 +56,7 @@ export default function History() {
     }
   }
 
-  if (error) return <p className="error">{error}</p>
+  if (error) return <ErrorNotice message={error} onRetry={retry} />
   if (syncs === null) return <p className="loading">Cargando...</p>
 
   if (syncs.length === 0) {
@@ -61,7 +69,10 @@ export default function History() {
 
   return (
     <>
-      {actionError && <p className="error">{actionError}</p>}
+      <p className="connections-note">
+        <Link to="/not-found">Ver canciones sin coincidencia</Link>
+      </p>
+      {actionError && <ErrorNotice message={actionError} />}
       <ul className="history-list">
         {syncs.map((sync) => {
           // A playlist sync can have many items — a single video sync has

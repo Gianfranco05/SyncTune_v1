@@ -1,7 +1,17 @@
 // Review logic shared by the import screens and by resuming a pending review.
-import { useEffect, useState } from 'react'
-import { confirmPlaylist, confirmSync, createPlaylist, discardSync, getPlaylists } from '../api'
-import type { Playlist, PlaylistPreviewItem, SpotifyTrackCandidate, Sync } from '../types'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ApiError,
+  confirmPlaylist,
+  confirmSync,
+  createPlaylist,
+  discardSync,
+  getPlaylists,
+  getSyncDetail,
+  saveDraft,
+} from '../api'
+import { friendlyError } from '../format'
+import type { Playlist, PlaylistPreviewItem, ReviewItem, SpotifyTrackCandidate, Sync } from '../types'
 
 // item_id -> chosen candidate, or null to skip that song.
 export type Selections = Record<number, SpotifyTrackCandidate | null>
@@ -20,6 +30,13 @@ export function isDoubtful(item: PlaylistPreviewItem): boolean {
 
 export function topPicks(items: PlaylistPreviewItem[]): Selections {
   return Object.fromEntries(items.map((item) => [item.item_id, item.candidates[0] ?? null]))
+}
+
+// A reopened review: what the user had chosen, or the top match if untouched.
+export function savedPicks(items: ReviewItem[]): Selections {
+  return Object.fromEntries(
+    items.map((item) => [item.item_id, item.draft ? item.draft.track : (item.candidates[0] ?? null)]),
+  )
 }
 
 // A hand-picked track, or a remembered one the search did not find, has no
@@ -79,10 +96,21 @@ export function useDestination() {
   const [playlists, setPlaylists] = useState<Playlist[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [newName, setNewName] = useState('')
+  const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    getPlaylists().then(setPlaylists).catch(() => setPlaylists([]))
+  const load = useCallback(() => {
+    getPlaylists()
+      // Keeps a playlist created meanwhile that Spotify does not list yet.
+      .then((list) => setPlaylists((prev) => [...list, ...prev.filter((p) => !list.some((l) => l.id === p.id))]))
+      .catch((e) => setError(friendlyError(e)))
   }, [])
+
+  useEffect(load, [load])
+
+  function reload() {
+    setError(null)
+    load()
+  }
 
   const selectedName = playlists.find((p) => p.id === selectedId)?.name ?? ''
 
@@ -97,7 +125,60 @@ export function useDestination() {
     return { id: created.id, name: created.name }
   }
 
-  return { playlists, selectedId, setSelectedId, selectedName, newName, setNewName, resolve }
+  return { playlists, selectedId, setSelectedId, selectedName, newName, setNewName, resolve, error, reload }
 }
 
 export type Destination = ReturnType<typeof useDestination>
+
+// Saves the user's choices while they review. One request at a time, so an
+// older choice can never land after a newer one; what fails stays queued and
+// goes out again with the next choice.
+export function useDraft() {
+  // sync_id -> item_id -> chosen track. A null item_id is a single-song sync's
+  // only item: its preview does not say the id.
+  const queue = useRef(new Map<number, Map<number | null, SpotifyTrackCandidate | null>>())
+  const songItemIds = useRef(new Map<number, number>())
+  const saving = useRef(false)
+  const changed = useRef(false)
+  const [failedSyncIds, setFailedSyncIds] = useState<number[]>([])
+
+  async function songItemId(syncId: number): Promise<number> {
+    const known = songItemIds.current.get(syncId)
+    if (known !== undefined) return known
+    const { id } = (await getSyncDetail(syncId)).items[0]
+    songItemIds.current.set(syncId, id)
+    return id
+  }
+
+  async function flush() {
+    if (saving.current) return
+    saving.current = true
+    while (changed.current) {
+      changed.current = false
+      for (const [syncId, choices] of [...queue.current]) {
+        queue.current.delete(syncId)
+        try {
+          const items = []
+          for (const [itemId, track] of choices) items.push({ item_id: itemId ?? (await songItemId(syncId)), track })
+          await saveDraft(syncId, items)
+        } catch (e) {
+          // Already confirmed or discarded: nothing left to save.
+          if (e instanceof ApiError && e.status === 409) continue
+          // Choices made meanwhile win over the ones that failed.
+          queue.current.set(syncId, new Map([...choices, ...(queue.current.get(syncId) ?? [])]))
+        }
+      }
+    }
+    saving.current = false
+    setFailedSyncIds([...queue.current.keys()])
+  }
+
+  function save(syncId: number, itemId: number | null, track: SpotifyTrackCandidate | null) {
+    const choices = queue.current.get(syncId) ?? new Map<number | null, SpotifyTrackCandidate | null>()
+    queue.current.set(syncId, choices.set(itemId, track))
+    changed.current = true
+    void flush()
+  }
+
+  return { save, failedSyncIds }
+}

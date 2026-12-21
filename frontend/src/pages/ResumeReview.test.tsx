@@ -15,6 +15,7 @@ vi.mock('../api', async (importOriginal) => ({
   discardSync: vi.fn(),
   confirmSync: vi.fn(),
   confirmPlaylist: vi.fn(),
+  saveDraft: vi.fn(),
 }))
 
 import {
@@ -26,6 +27,7 @@ import {
   getSyncHistory,
   getSyncReview,
   rematchSync,
+  saveDraft,
 } from '../api'
 
 const candidate = {
@@ -109,7 +111,8 @@ async function pickDestination(user: ReturnType<typeof userEvent.setup>) {
 describe('resuming a pending review', () => {
   beforeEach(() => {
     localStorage.clear()
-    vi.mocked(getPlaylists).mockResolvedValue([{ id: 'p1', name: 'Gym' }])
+    vi.mocked(saveDraft).mockReset().mockResolvedValue({ ok: true })
+    vi.mocked(getPlaylists).mockReset().mockResolvedValue([{ id: 'p1', name: 'Gym' }])
     vi.mocked(getSyncReview).mockReset()
     vi.mocked(getSyncHistory).mockReset()
     vi.mocked(rematchSync).mockReset()
@@ -204,5 +207,71 @@ describe('resuming a pending review', () => {
     expect(ask).toHaveBeenCalledTimes(2)
     expect(discardSync).toHaveBeenCalledWith(7)
     expect(screen.queryByRole('link', { name: /retomar revisión/i })).not.toBeInTheDocument()
+  })
+
+  const manual = { ...candidate, id: 'm1', uri: 'spotify:track:m1', name: 'Elegida a mano', manual: true }
+
+  it('continues a playlist from the saved choices', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getSyncReview).mockResolvedValue(
+      review({ items: [{ ...item(1), draft: { track: manual } }, { ...item(2), draft: { track: null } }, item(3)] }),
+    )
+    renderAt('/history/7')
+
+    const first = await screen.findByLabelText('Coincidencia para Video 1')
+    expect(first).toHaveValue('m1')
+    expect(screen.getByLabelText('Coincidencia para Video 2')).toHaveValue('')
+    expect(screen.getByLabelText('Coincidencia para Video 3')).toHaveValue('t1')
+    expect(saveDraft).not.toHaveBeenCalled()
+
+    // The manual pick stays available after choosing another track.
+    await user.selectOptions(first, 't1')
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledWith(7, [{ item_id: 1, track: candidate }]))
+    await user.selectOptions(first, 'm1')
+
+    await pickDestination(user)
+    await user.click(screen.getByRole('button', { name: /confirmar cambios/i }))
+    await screen.findByText(/agregadas/i)
+    expect(vi.mocked(confirmPlaylist).mock.calls[0][1].selections).toMatchObject([
+      { item_id: 1, track_id: 'm1', confidence: null, skip: false },
+      { item_id: 2, skip: true },
+      { item_id: 3, track_id: 't1', skip: false },
+    ])
+  })
+
+  it('continues a single song from a saved manual pick', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getSyncReview).mockResolvedValue(review({ items: [{ ...item(1), draft: { track: manual } }] }))
+    renderAt('/history/7')
+
+    const options = await screen.findAllByRole('listitem')
+    expect(options.map((o) => o.classList.contains('selected'))).toEqual([false, true])
+    expect(options[1]).toHaveTextContent('Elegida a mano')
+
+    await user.click(options[0])
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledWith(7, [{ item_id: 1, track: candidate }]))
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('lets a saved skip be corrected in simple mode', async () => {
+    localStorage.setItem('synctune-settings', JSON.stringify({ displayMode: 'simple' }))
+    vi.mocked(getSyncReview).mockResolvedValue(
+      review({ from_playlist: true, items: [{ ...item(1), draft: { track: null } }] }),
+    )
+    renderAt('/history/7')
+
+    expect(await screen.findByText('Ignorar')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /buscar manualmente/i })).toBeInTheDocument()
+  })
+
+  it('preselects the linked destination once a failed list is retried', async () => {
+    const user = userEvent.setup()
+    vi.mocked(getPlaylists).mockRejectedValueOnce(new ApiError(503, 'Spotify no está respondiendo.'))
+    vi.mocked(getSyncReview).mockResolvedValue(review({ from_playlist: true, destination_playlist_id: 'p1' }))
+    renderAt('/history/7')
+
+    await user.click(await screen.findByRole('button', { name: 'Reintentar' }))
+
+    await waitFor(() => expect(screen.getByLabelText(/playlist destino/i)).toHaveValue('p1'))
   })
 })

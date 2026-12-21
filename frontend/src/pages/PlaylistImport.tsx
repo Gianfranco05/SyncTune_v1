@@ -1,22 +1,29 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   getPlaylistProgress,
   getYoutubePlaylists,
   getYoutubeStatus,
   previewPlaylist,
-  spotifyLoginUrl,
   youtubeLoginUrl,
 } from '../api'
 import { friendlyError } from '../format'
 import { loadSettings, type SyncSettings } from '../settings'
-import type { PlaylistPreviewResponse, PlaylistProgress, Sync, YoutubePlaylist } from '../types'
-import { DestinationPicker, DoubtfulFilter, PlaylistResult, PlaylistRows } from './review'
+import type {
+  PlaylistPreviewResponse,
+  PlaylistProgress,
+  SpotifyTrackCandidate,
+  Sync,
+  YoutubePlaylist,
+} from '../types'
+import ErrorNotice from './ErrorNotice'
+import { DestinationPicker, DoubtfulFilter, DraftNotice, PlaylistResult, PlaylistRows } from './review'
 import {
   confirmBatch,
   isDoubtful,
   NO_DESTINATION_MESSAGE,
   topPicks,
   useDestination,
+  useDraft,
   type Selections,
 } from './reviewActions'
 
@@ -26,6 +33,8 @@ export default function PlaylistImport() {
   const [settings] = useState<SyncSettings>(loadSettings)
   const isSimple = settings.displayMode === 'simple'
   const [youtubeConnected, setYoutubeConnected] = useState<boolean | null>(null)
+  // The connection status or the account's playlists could not be loaded.
+  const [youtubeError, setYoutubeError] = useState<string | null>(null)
   const [youtubeUrl, setYoutubeUrl] = useState('')
   // Each 50-song batch is its own Sync on the backend; they are reviewed as one list.
   const [batches, setBatches] = useState<PlaylistPreviewResponse[]>([])
@@ -36,25 +45,24 @@ export default function PlaylistImport() {
   const stopRequested = useRef(false)
   const [selections, setSelections] = useState<Selections>({})
   const destination = useDestination()
+  const draft = useDraft()
   const [youtubePlaylists, setYoutubePlaylists] = useState<YoutubePlaylist[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Confirmed batches, in the same order as `batches`.
   const [results, setResults] = useState<Sync[]>([])
 
-  useEffect(() => {
+  // Neither failure hides the form: the user can still paste a URL.
+  const loadYoutube = useCallback(() => {
     getYoutubeStatus()
-      .then((me) => {
+      .then(async (me) => {
         setYoutubeConnected(me.authenticated)
-        if (me.authenticated) {
-          // Best effort: without the list the user can still paste a URL.
-          getYoutubePlaylists()
-            .then(setYoutubePlaylists)
-            .catch(() => setYoutubePlaylists([]))
-        }
+        if (me.authenticated) setYoutubePlaylists(await getYoutubePlaylists())
       })
-      .catch(() => setYoutubeConnected(false))
+      .catch((e) => setYoutubeError(friendlyError(e)))
   }, [])
+
+  useEffect(loadYoutube, [loadYoutube])
 
   // Leaving the screen stops the all-batches loop after the current request.
   useEffect(() => () => void (stopRequested.current = true), [])
@@ -141,6 +149,12 @@ export default function PlaylistImport() {
     }
   }
 
+  function choose(itemId: number, candidate: SpotifyTrackCandidate | null) {
+    setSelections((prev) => ({ ...prev, [itemId]: candidate }))
+    const batch = pendingBatches.find((b) => b.items.some((item) => item.item_id === itemId))
+    if (batch) draft.save(batch.sync_id, itemId, candidate)
+  }
+
   function pickYoutubePlaylist(id: string) {
     if (!id) return
     const url = `https://www.youtube.com/playlist?list=${id}`
@@ -151,7 +165,8 @@ export default function PlaylistImport() {
   const first = batches[0]
   const last = batches[batches.length - 1]
   const loadedCount = batches.reduce((sum, batch) => sum + batch.items.length, 0)
-  const pendingItems = batches.slice(results.length).flatMap((batch) => batch.items)
+  const pendingBatches = batches.slice(results.length)
+  const pendingItems = pendingBatches.flatMap((batch) => batch.items)
   const doubtfulCount = pendingItems.filter(isDoubtful).length
   const visibleItems = onlyDoubtful ? pendingItems.filter(isDoubtful) : pendingItems
 
@@ -164,7 +179,7 @@ export default function PlaylistImport() {
       </button>
     ) : null
 
-  if (youtubeConnected === false) {
+  if (youtubeConnected === false && batches.length === 0) {
     return (
       <div className="empty-state">
         <p>Para importar una playlist completa necesitás conectar tu cuenta de YouTube.</p>
@@ -181,6 +196,15 @@ export default function PlaylistImport() {
 
   return (
     <div>
+      {youtubeError && (
+        <ErrorNotice
+          message={youtubeError}
+          onRetry={() => {
+            setYoutubeError(null)
+            loadYoutube()
+          }}
+        />
+      )}
       {youtubePlaylists.length > 0 && (
         <div className="source-picker">
           <label htmlFor="youtube-playlist">Origen · YouTube</label>
@@ -216,21 +240,7 @@ export default function PlaylistImport() {
         </button>
       </div>
 
-      {error && (
-        <p className="error">
-          {error}{' '}
-          {error.includes('YouTube') && (
-            <a href={youtubeLoginUrl()} className="link-button">
-              Reconectar YouTube
-            </a>
-          )}
-          {error.includes('Spotify') && (
-            <a href={spotifyLoginUrl()} className="link-button">
-              Reconectar Spotify
-            </a>
-          )}
-        </p>
-      )}
+      {error && <ErrorNotice message={error} />}
 
       {analyzing && (
         <div className="progress-box" role="status">
@@ -272,10 +282,12 @@ export default function PlaylistImport() {
 
           {onlyDoubtful && doubtfulCount === 0 && <p className="empty-hint">No hay coincidencias dudosas.</p>}
 
+          <DraftNotice failed={pendingBatches.some((batch) => draft.failedSyncIds.includes(batch.sync_id))} />
+
           <PlaylistRows
             items={visibleItems}
             selections={selections}
-            onSelect={(itemId, candidate) => setSelections((prev) => ({ ...prev, [itemId]: candidate }))}
+            onSelect={choose}
             isSimple={isSimple}
           />
 

@@ -8,6 +8,7 @@ vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
   getSpotifyMe: vi.fn(),
   getPlaylists: vi.fn().mockResolvedValue([]),
+  getNotFoundSongs: vi.fn().mockResolvedValue([]),
 }))
 
 import { getSpotifyMe, spotifyLoginUrl } from './api'
@@ -60,6 +61,21 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: /playlist/i })).toBeInTheDocument()
     expect(screen.getByRole('navigation')).toBeInTheDocument()
     expect(screen.queryByRole('heading', landingTitle)).not.toBeInTheDocument()
+  })
+
+  it('avisa si la cuenta no está autorizada', async () => {
+    renderAt('/?spotify_error=not_allowed')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Esa cuenta de Spotify no está autorizada para usar esta instalación.',
+    )
+  })
+
+  it('con sesión, /not-found muestra las canciones sin coincidencia', async () => {
+    vi.mocked(getSpotifyMe).mockResolvedValue({ authenticated: true, id: 'u1', display_name: 'Ana' })
+    renderAt('/not-found')
+
+    expect(await screen.findByRole('heading', { name: 'Canciones sin coincidencia' })).toBeInTheDocument()
   })
 
   it.each(['spotify_error', 'youtube_error'])('avisa si se canceló la autorización (%s) y se puede cerrar', async (param) => {

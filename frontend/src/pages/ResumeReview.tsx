@@ -1,19 +1,29 @@
 // Reopens a review saved earlier and not yet confirmed.
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { getSyncReview, rematchSync, spotifyLoginUrl } from '../api'
+import { getSyncReview, rematchSync } from '../api'
 import { friendlyError } from '../format'
 import { loadSettings, type SyncSettings } from '../settings'
-import type { Sync, SyncReview } from '../types'
-import { DestinationPicker, DoubtfulFilter, PlaylistResult, PlaylistRows, SongResult, SongReview } from './review'
+import type { SpotifyTrackCandidate, Sync, SyncReview } from '../types'
+import ErrorNotice from './ErrorNotice'
+import {
+  DestinationPicker,
+  DoubtfulFilter,
+  DraftNotice,
+  PlaylistResult,
+  PlaylistRows,
+  SongResult,
+  SongReview,
+} from './review'
 import {
   confirmBatch,
   confirmSong,
   discardReview,
   isDoubtful,
   NO_DESTINATION_MESSAGE,
-  topPicks,
+  savedPicks,
   useDestination,
+  useDraft,
   type Selections,
   type Target,
 } from './reviewActions'
@@ -24,6 +34,7 @@ export default function ResumeReview() {
   const [settings] = useState<SyncSettings>(loadSettings)
   const isSimple = settings.displayMode === 'simple'
   const destination = useDestination()
+  const draft = useDraft()
   const [review, setReview] = useState<SyncReview | null>(null)
   const [selections, setSelections] = useState<Selections>({})
   const [onlyDoubtful, setOnlyDoubtful] = useState(false)
@@ -32,7 +43,7 @@ export default function ResumeReview() {
   const [result, setResult] = useState<Sync | null>(null)
 
   function show(data: SyncReview) {
-    setSelections(topPicks(data.items))
+    setSelections(savedPicks(data.items))
     setReview(data)
   }
 
@@ -42,12 +53,21 @@ export default function ResumeReview() {
       .catch((e) => setError(friendlyError(e)))
   }, [syncId])
 
-  // Preselects the linked destination, only if it is still among the playlists.
+  // Preselects the linked destination, only if it is still among the playlists
+  // and the user did not start naming a new one while they loaded.
   const suggestedId = review?.destination_playlist_id
   const { playlists, setSelectedId } = destination
+  const naming = destination.newName.trim() !== ''
   useEffect(() => {
-    if (suggestedId && playlists.some((p) => p.id === suggestedId)) setSelectedId((current) => current || suggestedId)
-  }, [suggestedId, playlists, setSelectedId])
+    if (!naming && suggestedId && playlists.some((p) => p.id === suggestedId)) {
+      setSelectedId((current) => current || suggestedId)
+    }
+  }, [suggestedId, playlists, setSelectedId, naming])
+
+  function choose(itemId: number, candidate: SpotifyTrackCandidate | null) {
+    setSelections((prev) => ({ ...prev, [itemId]: candidate }))
+    draft.save(syncId, itemId, candidate)
+  }
 
   async function run(action: () => Promise<void>) {
     setLoading(true)
@@ -78,16 +98,7 @@ export default function ResumeReview() {
       if (await discardReview(syncId)) navigate('/history')
     })
 
-  const errorBox = error && (
-    <p className="error">
-      {error}{' '}
-      {error.includes('Reconectá') && (
-        <a href={spotifyLoginUrl()} className="link-button">
-          Reconectar Spotify
-        </a>
-      )}
-    </p>
-  )
+  const errorBox = error && <ErrorNotice message={error} />
 
   if (!review) {
     if (!error) return <p className="loading">Cargando...</p>
@@ -131,6 +142,7 @@ export default function ResumeReview() {
       </p>
 
       {errorBox}
+      <DraftNotice failed={draft.failedSyncIds.includes(syncId)} />
 
       {items.length === 0 ? (
         <p className="empty-hint">Esta revisión no tiene canciones.</p>
@@ -148,7 +160,7 @@ export default function ResumeReview() {
         <SongReview
           candidates={items[0].candidates}
           selected={selections[items[0].item_id] ?? null}
-          onSelect={(candidate) => setSelections({ [items[0].item_id]: candidate })}
+          onSelect={(candidate) => choose(items[0].item_id, candidate)}
           isSimple={isSimple}
           destination={destination}
           loading={loading}
@@ -169,7 +181,7 @@ export default function ResumeReview() {
           <PlaylistRows
             items={onlyDoubtful ? items.filter(isDoubtful) : items}
             selections={selections}
-            onSelect={(itemId, candidate) => setSelections((prev) => ({ ...prev, [itemId]: candidate }))}
+            onSelect={choose}
             isSimple={isSimple}
           />
 

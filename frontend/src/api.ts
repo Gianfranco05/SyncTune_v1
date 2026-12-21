@@ -1,12 +1,14 @@
 import type {
   ConfirmedGroup,
   DashboardResponse,
+  DraftItem,
   DuplicatesResponse,
   LinkCheck,
   PlaylistLink,
   RemoveDuplicatesResult,
   MergeConfirmResponse,
   MergePreviewResponse,
+  NotFoundSong,
   Playlist,
   PlaylistCompareResponse,
   PlaylistHealthResponse,
@@ -24,7 +26,8 @@ import type {
   YoutubePlaylist,
 } from './types'
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL as string
+// Empty when the backend also serves this page (docs/DEPLOY.md): same origin.
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
 
 export class ApiError extends Error {
   status: number
@@ -130,6 +133,14 @@ export function getSyncReview(syncId: number): Promise<SyncReview> {
 
 export function rematchSync(syncId: number): Promise<SyncReview> {
   return request(`/api/sync/${syncId}/rematch`, { method: 'POST' })
+}
+
+export function saveDraft(syncId: number, items: DraftItem[]): Promise<{ ok: boolean }> {
+  return request(`/api/sync/${syncId}/draft`, { method: 'PUT', body: JSON.stringify({ items }) })
+}
+
+export function getNotFoundSongs(): Promise<NotFoundSong[]> {
+  return request('/api/sync/not-found')
 }
 
 export function discardSync(syncId: number): Promise<Sync> {

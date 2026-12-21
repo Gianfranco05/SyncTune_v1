@@ -12,9 +12,11 @@ vi.mock('../api', async (importOriginal) => ({
   confirmSync: vi.fn(),
   createPlaylist: vi.fn(),
   searchTracks: vi.fn(),
+  getSyncDetail: vi.fn(),
+  saveDraft: vi.fn(),
 }))
 
-import { confirmSync, getPlaylists, previewSync, searchTracks } from '../api'
+import { ApiError, confirmSync, getPlaylists, getSyncDetail, previewSync, saveDraft, searchTracks } from '../api'
 
 function candidate(confidence: number) {
   return {
@@ -83,6 +85,9 @@ describe('SongImport', () => {
     localStorage.clear()
     vi.mocked(confirmSync).mockReset()
     vi.mocked(searchTracks).mockReset()
+    vi.mocked(getPlaylists).mockReset()
+    vi.mocked(getSyncDetail).mockReset().mockResolvedValue({ ...synced, id: 7, items: [{ ...synced.items[0], id: 31 }] })
+    vi.mocked(saveDraft).mockReset().mockResolvedValue({ ok: true })
   })
 
   it('safe mode (default) waits for the explicit confirm click', async () => {
@@ -140,5 +145,57 @@ describe('SongImport', () => {
     await user.click(screen.getByRole('button', { name: /confirmar cambios/i }))
     await waitFor(() => expect(confirmSync).toHaveBeenCalledOnce())
     expect(vi.mocked(confirmSync).mock.calls[0][1]).toMatchObject({ track_id: 'm1', confidence: null })
+  })
+
+  it('saves the candidate the user picks, not the preselected one', async () => {
+    const user = setup(97)
+    vi.mocked(previewSync).mockResolvedValue({
+      sync_id: 7,
+      video: { video_id: 'v', title: 'Video', channel_title: 'c', duration_ms: 1 },
+      candidates: [candidate(97), { ...candidate(80), id: 't2', name: 'Otra version' }],
+    })
+    renderSong()
+    await user.type(screen.getByPlaceholderText(/url de youtube/i), 'https://youtu.be/abc{Enter}')
+    await screen.findByText(/se va a agregar/i)
+    expect(saveDraft).not.toHaveBeenCalled()
+
+    await user.click(screen.getByText('Otra version'))
+
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledOnce())
+    expect(getSyncDetail).toHaveBeenCalledWith(7)
+    expect(saveDraft).toHaveBeenCalledWith(7, [{ item_id: 31, track: expect.objectContaining({ id: 't2' }) }])
+  })
+
+  it('warns about a failed save, but not when the review was already closed', async () => {
+    const user = setup(97)
+    vi.mocked(saveDraft).mockRejectedValueOnce(new ApiError(500, 'x')).mockRejectedValueOnce(new ApiError(409, 'x'))
+    renderSong()
+    await user.type(screen.getByPlaceholderText(/url de youtube/i), 'https://youtu.be/abc{Enter}')
+    await screen.findByText(/se va a agregar/i)
+
+    await user.click(screen.getByText('The Weeknd'))
+    expect(await screen.findByText(/no pudimos guardar/i)).toBeInTheDocument()
+
+    await user.click(screen.getByText('The Weeknd'))
+    await waitFor(() => expect(screen.queryByText(/no pudimos guardar/i)).not.toBeInTheDocument())
+    expect(saveDraft).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows a failed destination list, retries it, and allows a new playlist meanwhile', async () => {
+    const user = setup(97)
+    vi.mocked(getPlaylists).mockRejectedValueOnce(
+      new ApiError(503, 'Spotify no está respondiendo. Esperá un momento y probá de nuevo.'),
+    )
+    renderSong()
+    await user.type(screen.getByPlaceholderText(/url de youtube/i), 'https://youtu.be/abc{Enter}')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Spotify no está respondiendo')
+    expect(screen.queryByRole('link', { name: /reconectar/i })).not.toBeInTheDocument()
+    expect(screen.getByPlaceholderText(/playlist nueva/i)).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }))
+
+    expect(await screen.findByRole('option', { name: 'Gym' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

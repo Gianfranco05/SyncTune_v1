@@ -177,6 +177,29 @@ export interface LinkCheck {
   unavailable_count: number
 }
 
+// What the user chose for a song before confirming; a null track skips it.
+export interface Draft {
+  track: SpotifyTrackCandidate | null
+}
+
+export interface DraftItem extends Draft {
+  item_id: number
+}
+
+export interface ReviewItem extends PlaylistPreviewItem {
+  // Null or missing: the user has not touched this song yet.
+  draft?: Draft | null
+}
+
+// A song of a confirmed import for which the search found nothing.
+export interface NotFoundSong {
+  video_id: string
+  title: string
+  channel_title: string | null
+  source_name: string
+  created_at: string
+}
+
 export interface SyncReview {
   sync_id: number
   source_name: string
@@ -186,7 +209,7 @@ export interface SyncReview {
   destination_playlist_id: string | null
   // Saved before candidates were stored: they must be searched again.
   needs_search: boolean
-  items: PlaylistPreviewItem[]
+  items: ReviewItem[]
 }
 
 export interface PlaylistSelection {

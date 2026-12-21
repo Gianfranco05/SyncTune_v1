@@ -2,7 +2,8 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { CONFIDENCE_LABEL } from '../format'
-import type { PlaylistPreviewItem, SpotifyTrackCandidate, Sync } from '../types'
+import type { ReviewItem, SpotifyTrackCandidate, Sync } from '../types'
+import ErrorNotice from './ErrorNotice'
 import ManualSearch from './ManualSearch'
 import type { Destination, Selections } from './reviewActions'
 
@@ -10,6 +11,24 @@ const REMEMBERED_LABEL = 'Elegida por vos antes'
 
 function RememberedBadge() {
   return <span className="badge badge-alta">{REMEMBERED_LABEL}</span>
+}
+
+// The automatic candidates plus the tracks picked by hand, each one once.
+function withPicks(candidates: SpotifyTrackCandidate[], picks: (SpotifyTrackCandidate | null | undefined)[]) {
+  const options = [...candidates]
+  for (const pick of picks) {
+    if (pick && !options.some((c) => c.id === pick.id)) options.push(pick)
+  }
+  return options
+}
+
+export function DraftNotice({ failed }: { failed: boolean }) {
+  if (!failed) return null
+  return (
+    <p className="empty-hint" role="status">
+      No pudimos guardar tus cambios. Si cerrás la página, se pierden.
+    </p>
+  )
 }
 
 export function SongResult({ sync }: { sync: Sync }) {
@@ -52,29 +71,32 @@ export function PlaylistResult({ results, children }: { results: Sync[]; childre
 
 export function DestinationPicker({ destination, placeholder }: { destination: Destination; placeholder: string }) {
   return (
-    <div className="playlist-picker">
-      <select
-        aria-label="Playlist destino en Spotify"
-        value={destination.selectedId}
-        onChange={(e) => destination.setSelectedId(e.target.value)}
-      >
-        <option value="">{placeholder}</option>
-        <optgroup label="♪ Spotify — tus playlists">
-          {destination.playlists.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </optgroup>
-      </select>
-      <span>o</span>
-      <input
-        type="text"
-        placeholder="Nombre de playlist nueva"
-        value={destination.newName}
-        onChange={(e) => destination.setNewName(e.target.value)}
-      />
-    </div>
+    <>
+      {destination.error && <ErrorNotice message={destination.error} onRetry={destination.reload} />}
+      <div className="playlist-picker">
+        <select
+          aria-label="Playlist destino en Spotify"
+          value={destination.selectedId}
+          onChange={(e) => destination.setSelectedId(e.target.value)}
+        >
+          <option value="">{placeholder}</option>
+          <optgroup label="♪ Spotify — tus playlists">
+            {destination.playlists.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+        <span>o</span>
+        <input
+          type="text"
+          placeholder="Nombre de playlist nueva"
+          value={destination.newName}
+          onChange={(e) => destination.setNewName(e.target.value)}
+        />
+      </div>
+    </>
   )
 }
 
@@ -98,11 +120,16 @@ export function SongReview({
   loading,
   onConfirm,
 }: SongReviewProps) {
-  // Tracks picked by hand via "Buscar manualmente", listed next to the automatic candidates.
-  const [manualCandidates, setManualCandidates] = useState<SpotifyTrackCandidate[]>([])
+  // Tracks picked by hand via "Buscar manualmente", listed next to the automatic
+  // candidates. A reopened review starts with the one it had, if any.
+  const [manualCandidates, setManualCandidates] = useState<SpotifyTrackCandidate[]>(selected ? [selected] : [])
   const [showManual, setShowManual] = useState(false)
   // Simple mode offers no choice, except to correct an earlier one.
-  const canSearch = !isSimple || candidates.length === 0 || Boolean(candidates[0].remembered)
+  const canSearch =
+    !isSimple ||
+    candidates.length === 0 ||
+    Boolean(candidates[0].remembered) ||
+    selected?.id !== candidates[0].id
 
   return (
     <>
@@ -125,7 +152,7 @@ export function SongReview({
         )
       ) : (
         <ul className="candidates">
-          {[...candidates, ...manualCandidates].map((candidate) => (
+          {withPicks(candidates, manualCandidates).map((candidate) => (
             <li
               key={candidate.id}
               className={`candidate ${selected?.id === candidate.id ? 'selected' : ''}`}
@@ -203,7 +230,7 @@ export function DoubtfulFilter({
 }
 
 interface PlaylistRowsProps {
-  items: PlaylistPreviewItem[]
+  items: ReviewItem[]
   selections: Selections
   onSelect: (itemId: number, candidate: SpotifyTrackCandidate | null) => void
   isSimple: boolean
@@ -225,8 +252,13 @@ export function PlaylistRows({ items, selections, onSelect, isSimple }: Playlist
     <ul className="playlist-rows">
       {items.map((item) => {
         const chosen = selections[item.item_id]
-        const options = [...item.candidates, ...(manualCandidates[item.item_id] ?? [])]
-        const canSearch = !isSimple || item.candidates.length === 0 || item.candidates[0].remembered
+        const options = withPicks(item.candidates, [item.draft?.track, ...(manualCandidates[item.item_id] ?? [])])
+        // Simple mode offers no choice, except to correct an earlier one.
+        const canSearch =
+          !isSimple ||
+          item.candidates.length === 0 ||
+          item.candidates[0].remembered ||
+          chosen?.id !== item.candidates[0].id
         return (
           <li key={item.item_id} className="playlist-row">
             <div className="playlist-row-source">{item.video.title}</div>
